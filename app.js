@@ -3507,6 +3507,9 @@ function adjustRest(seconds) {
   }
   // No rest running: the buttons set the rest that follows the next set
   // (they used to change a number nothing read).
+  // The "Rest complete" screen shows 0:00 for the rest that just ended; the
+  // buttons there change nothing.
+  if (timer.fullscreen) return;
   const upcoming = upcomingRestExercise();
   if (upcoming) upcoming.rest = Math.max(15, Math.min(300, (Number(upcoming.rest) || DEFAULT_REST_SECONDS) + seconds));
   else state.timer.seconds = Math.max(15, Math.min(300, timer.seconds + seconds));
@@ -3521,7 +3524,11 @@ function upcomingRestExercise() {
   if (!Array.isArray(exercises)) return null;
   const open = (exercise) => Array.isArray(exercise?.sets) && exercise.sets.some((set) => !set.done);
   const last = exercises[state.activeWorkout.lastExerciseIndex];
-  return open(last) ? last : exercises.find(open) || null;
+  const next = open(last) ? last : exercises.find(open) || null;
+  if (!next?.group) return next;
+  // In a superset the rest follows the exercise that finishes the round:
+  // the last one in the group with sets still open.
+  return exercises.filter((exercise) => exercise.group === next.group && open(exercise)).pop() || next;
 }
 
 function startTimer(seconds = state.timer.seconds, fullscreen = false, exerciseIndex = state.timer.exerciseIndex ?? null, persistRest = true) {

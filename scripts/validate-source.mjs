@@ -2359,8 +2359,17 @@ console.log("Audit round 8 checks passed.");
   assert.equal(run2("state.activeWorkout.lastSetKey"), "1-0", "the last set's key follows its exercise when reordered");
   run2("completeSet(1, 0)");
   assert.equal(run2("state.timer.running"), false, "undoing that set after Return to Workout cancels its rest");
+  assert.equal(run2("state.activeWorkout.firstSetAt"), undefined, "an undone first set doesn't date the workout's start");
+  run2("state.timer.fullscreen = true; adjustRest(15); state.timer.fullscreen = false");
+  assert.equal(run2("state.activeWorkout.exercises[1].rest"), Math.min(300, plannedRest + 15), "the buttons on the Rest complete screen change no planned rest");
   run2("completeSet(1, 0); finishWorkout()");
   const started = Date.parse(run2("state.workoutLogs[0].startedAt"));
+  // In a superset the rest follows the exercise that finishes the round.
+  run2("startWorkout('express-lower-db'); window.__pair = state.activeWorkout.exercises.filter((item) => item.group && item.group === state.activeWorkout.exercises.find((e) => e.group).group)");
+  assert.ok(run2("window.__pair.length >= 2"), "the express lower plan has a superset");
+  run2("const first = state.activeWorkout.exercises.indexOf(window.__pair[0]); state.activeWorkout.lastExerciseIndex = first");
+  assert.equal(run2("upcomingRestExercise() === window.__pair[window.__pair.length - 1]"), true, "the idle timer shows the rest of the exercise that finishes the superset round");
+  run2("cancelWorkout()");
   assert.ok(Date.now() - started < 10 * 60000, "a workout started hours before its first set is logged from the first set, not the Start tap");
 
   // Round 3: Apple Health import, nutrition totals, coach merges.
@@ -2382,8 +2391,16 @@ console.log("Audit round 8 checks passed.");
   assert.equal(run3("state.weightLogs.filter((e) => String(e.id).startsWith('hk-day-')).length"), 2, "Health weigh-ins import");
   assert.equal(run3("nutritionBodyweight()"), 140.2, "a hand-logged weight weeks older than the newest reading isn't the basis for targets");
   // The guest's 140.2 reading, the waist and the body fat are deleted in Health.
-  const after = [{ type: "weight", id: "a", date: at(2), value: 200, source: "Scale" }];
-  assert.equal(run3(`applyHealthBodySamples(${JSON.stringify(after)}, '${startOfDay(3)}')`), 2, "two days changed when readings were deleted in Health");
+  // With read access switched off Health answers "nothing" without an error:
+  // that must not look like every reading being deleted.
+  assert.equal(run3(`applyHealthBodySamples([], '${startOfDay(3)}')`), 0, "an empty Health reply removes nothing");
+  assert.equal(run3(`applyHealthBodySamples(${JSON.stringify([{ type: "weight", id: "a", date: at(2), value: 200, source: "Scale" }, { type: "weight", id: "c", date: at(1), value: 140.2, source: "Scale" }])}, '${startOfDay(3)}')`), 0, "a reply with no body fat or waist at all leaves those readings alone");
+  const after = [
+    { type: "weight", id: "a", date: at(2), value: 200, source: "Scale" },
+    { type: "bodyFat", id: "e", date: at(0, 6), value: 14.5, source: "Scale" },
+    { type: "waist", id: "f", date: at(0, 6), value: 33.5, source: "Tape" }
+  ];
+  assert.equal(run3(`applyHealthBodySamples(${JSON.stringify(after)}, '${startOfDay(3)}')`), 3, "the days with readings deleted in Health (and today's new ones) changed");
   assert.equal(run3(`state.weightLogs.some((e) => e.id === 'hk-day-${dayOf(1)}')`), false, "a weigh-in deleted in Apple Health leaves the app");
   assert.equal(run3(`state.weightLogs.find((e) => e.id === 'hk-day-${dayOf(2)}').bodyFat`), null, "body fat deleted in Apple Health is cleared");
   assert.equal(run3(`state.measurements.some((e) => e.id === 'hk-m-${dayOf(1)}')`), false, "a waist reading deleted in Apple Health leaves the app");

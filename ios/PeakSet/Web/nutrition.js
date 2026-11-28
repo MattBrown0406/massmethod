@@ -926,7 +926,7 @@ registerMoreSection(29, () => nutritionReady() && `
     <p class="muted">Bring in daily calories, protein, carbs and fat from apps that write to Apple Health, such as MacroFactor, MyFitnessPal, Cronometer and Lose It. Mass Method keeps one total per day, and any day you log by hand always wins. Imported nutrition is never included in automatic iCloud backups.</p>
     <label class="toggle-row"><input type="checkbox" ${state.nutrition.health.enabled ? "checked" : ""} onchange="setHealthNutritionEnabled(this.checked)" /> <span>Import nutrition from Apple Health automatically</span></label>
     ${state.nutrition.health.enabled ? `
-      <p class="muted compact-note">${escapeHtml(state.nutrition.health.lastResult || "Waiting for the first sync.")}${Number.isFinite(Date.parse(state.nutrition.health.lastSyncAt)) ? ` Last checked ${new Date(state.nutrition.health.lastSyncAt).toLocaleString()}.` : ""}</p>
+      <p class="muted compact-note">${escapeHtml(state.nutrition.health.lastResult || "Waiting for the first sync.")}${Number.isFinite(Date.parse(state.nutrition.health.lastSyncAt)) ? ` Last checked ${new Date(state.nutrition.health.lastSyncAt).toLocaleString()}.` : nutritionEmptyFirstReadAt ? ` Last checked ${new Date(nutritionEmptyFirstReadAt).toLocaleString()}.` : ""}</p>
       <div class="actions"><button class="secondary-btn" onclick="syncNutritionNow()">Sync Now</button><button class="ghost-btn danger" onclick="removeHealthNutrition()">Remove Imported Nutrition</button></div>
     ` : ""}
   </section>

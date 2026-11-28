@@ -108,8 +108,12 @@ function clearHealthField(entry, field) {
 // Inside the window just read, anything imported earlier that Apple Health no
 // longer has was deleted there (a guest's weigh-in on the scale, a mistyped
 // reading). Hand-typed values are never touched. Returns the days changed.
+// A kind of reading is only pruned when the reply holds at least one of that
+// kind: with read access switched off Health answers "nothing" without an
+// error, and that must not look like everything being deleted.
 function pruneHealthBodyData(days, sinceDay) {
   const changed = new Set();
+  const seen = new Set([...days.values()].flatMap((slot) => Object.keys(slot)));
   const slotFor = (day) => days.get(day) || {};
   state.weightLogs = state.weightLogs.filter((entry) => {
     const id = String(entry?.id || "");
@@ -118,12 +122,13 @@ function pruneHealthBodyData(days, sinceDay) {
       if (day < sinceDay) return true;
       const slot = slotFor(day);
       if (!slot.weight) {
+        if (!seen.has("weight")) return true;
         recordDeletedLog("weight", id);
         changed.add(day);
         return false;
       }
       ["bodyFat", "leanMass"].forEach((field) => {
-        if (!slot[field] && entry[field] !== null && entry[field] !== undefined) {
+        if (seen.has(field) && !slot[field] && entry[field] !== null && entry[field] !== undefined) {
           entry[field] = null;
           changed.add(day);
         }
@@ -133,7 +138,7 @@ function pruneHealthBodyData(days, sinceDay) {
     const day = localDayKey(entry?.date);
     if (!day || day < sinceDay) return true;
     ["bodyFat", "leanMass"].forEach((field) => {
-      if (!slotFor(day)[field] && clearHealthField(entry, field)) changed.add(day);
+      if (seen.has(field) && !slotFor(day)[field] && clearHealthField(entry, field)) changed.add(day);
     });
     return true;
   });
@@ -145,17 +150,19 @@ function pruneHealthBodyData(days, sinceDay) {
     const slot = slotFor(day);
     if (!ownEntry) {
       ["waist", "bodyFat"].forEach((field) => {
-        if (!slot[field] && clearHealthField(entry, field)) changed.add(day);
+        if (seen.has(field) && !slot[field] && clearHealthField(entry, field)) changed.add(day);
       });
       return true;
     }
+    let removedField = false;
     ["waist", "bodyFat"].forEach((field) => {
-      if (!slot[field] && entry[field] !== null && entry[field] !== undefined) {
+      if (seen.has(field) && !slot[field] && entry[field] !== null && entry[field] !== undefined) {
+        removedField = true;
         delete entry[field];
         changed.add(day);
       }
     });
-    const empty = !["waist", "bodyFat"].some((field) => Number(entry[field]) > 0);
+    const empty = removedField && !["waist", "bodyFat"].some((field) => Number(entry[field]) > 0);
     if (empty) {
       recordDeletedLog("measurement", id);
       changed.add(day);
@@ -399,7 +406,7 @@ registerMoreSection(28, () => `
     <p class="muted">Import body weight, body fat %, lean body mass, and waist from Apple Health (smart scales, tape apps, DEXA, and more). Mass Method keeps the first reading each day, and anything you log by hand always wins.</p>
     <label class="toggle-row"><input type="checkbox" ${state.healthBody?.enabled ? "checked" : ""} onchange="setHealthBodyEnabled(this.checked)" /> <span>Import body data from Apple Health automatically</span></label>
     ${state.healthBody?.enabled ? `
-      <p class="muted compact-note">${escapeHtml(state.healthBody.lastResult || "Waiting for the first sync.")}${Number.isFinite(Date.parse(state.healthBody.lastSyncAt)) ? ` Last checked ${new Date(state.healthBody.lastSyncAt).toLocaleString()}.` : ""}</p>
+      <p class="muted compact-note">${escapeHtml(state.healthBody.lastResult || "Waiting for the first sync.")}${Number.isFinite(Date.parse(state.healthBody.lastSyncAt)) ? ` Last checked ${new Date(state.healthBody.lastSyncAt).toLocaleString()}.` : healthEmptyFirstReadAt ? ` Last checked ${new Date(healthEmptyFirstReadAt).toLocaleString()}.` : ""}</p>
       <div class="actions"><button class="secondary-btn" onclick="syncHealthNow()">Sync Now</button><button class="ghost-btn danger" onclick="removeHealthImports()">Remove Imported Data</button></div>
     ` : ""}
     <p class="muted compact-note">If nothing imports, allow Mass Method under Settings › Health › Data Access &amp; Devices.</p>

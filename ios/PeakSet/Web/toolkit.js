@@ -1027,6 +1027,8 @@ completeSet = function completeToolkitSet(exIndex, setIndex) {
     if (!restReplaced) refreshRestLiveActivity();
     // Undoing a mis-tap on an untouched exercise lets the watch move on.
     if (state.activeWorkout.lastExerciseIndex === exIndex && !exercise.sets.some((item) => item.done)) state.activeWorkout.lastExerciseIndex = null;
+    // A mis-tapped first set that was undone doesn't date the workout's start.
+    if (!state.activeWorkout.exercises.some((item) => item.sets.some((candidate) => candidate.done))) delete state.activeWorkout.firstSetAt;
   }
   saveState();
   if (set.done) {
@@ -1479,13 +1481,13 @@ render = function renderKeepingProgressDrafts() {
   // (a rest ending, a Health sync) for the same exercise.
   const noteField = state.view === "library" ? document.getElementById("exerciseNote") : null;
   const noteDraft = noteField && typeof noteField.defaultValue === "string" && noteField.value !== noteField.defaultValue
-    ? { value: noteField.value, was: noteField.defaultValue, pain: document.getElementById("exercisePain")?.value }
+    ? { value: noteField.value, was: noteField.defaultValue, pain: document.getElementById("exercisePain")?.value, exerciseId: state.selectedExerciseId }
     : null;
   baseRenderForProgressDrafts();
   if (noteDraft && state.view === "library") {
     const field = document.getElementById("exerciseNote");
     // Same exercise and nothing saved meanwhile: the saved text is unchanged.
-    if (field && field.defaultValue === noteDraft.was) {
+    if (field && field.defaultValue === noteDraft.was && state.selectedExerciseId === noteDraft.exerciseId) {
       field.value = noteDraft.value;
       const pain = document.getElementById("exercisePain");
       if (pain && noteDraft.pain) pain.value = noteDraft.pain;

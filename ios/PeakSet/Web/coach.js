@@ -355,7 +355,11 @@ async function importCoachPackage(pkg) {
   for (const photo of safeArray(pkg.photos).slice(0, COACH_PHOTOS_PER_PACKAGE)) {
     const date = cleanDate(photo.date);
     const pose = PHOTO_POSES.some(([key]) => key === photo.pose) ? photo.pose : "front-relaxed";
-    if (!date || safeArray(before?.photos).some((item) => item.pose === pose && item.date === date)) continue;
+    if (!date) continue;
+    // A roster restored on a new phone lists photos whose files stayed on the
+    // old one; only a photo that still loads counts as already here.
+    const already = safeArray(before?.photos).find((item) => item.pose === pose && item.date === date);
+    if (already && (typeof photoThumbnail !== "function" || await photoThumbnail(already, 64))) continue;
     const stored = await storeImportedPhoto(photo.dataUrl, "coach");
     if (stored) storedPhotos.push({ ...stored, pose, date });
   }
@@ -425,7 +429,8 @@ async function importCoachPackage(pkg) {
       return !(Number.isFinite(time) && coveredByNewer.some(([start, end]) => time > start && time <= end));
     });
   };
-  const photos = [...storedPhotos, ...safeArray(existing.photos)].sort((a, b) => new Date(b.date) - new Date(a.date));
+  const restored = new Set(storedPhotos.map((photo) => `${photo.pose}|${photo.date}`));
+  const photos = [...storedPhotos, ...safeArray(existing.photos).filter((photo) => !restored.has(`${photo.pose}|${photo.date}`))].sort((a, b) => new Date(b.date) - new Date(a.date));
   const athlete = {
     ...existing,
     id: athleteId,
@@ -446,7 +451,9 @@ async function importCoachPackage(pkg) {
     ).slice(0, 30),
     // Exercise summaries are shown for the newest workouts only; dropping
     // them from older entries keeps a full roster inside the storage budget.
-    workoutLogs: mergeById(pruneMissing(existing.workoutLogs, pkg.workoutLogs, true, "workoutLogs"), keepIncoming(cleanList(pkg.workoutLogs, CLEAN.workout), existing.workoutLogs, "workoutLogs")).slice(0, 60).map((log, index) => (index < 15 ? log : (({ exercises, ...rest }) => rest)(log))),
+    // An older check-in in the athlete's previous units would put lb numbers
+    // in a kg roster (its weigh-ins are left out for the same reason).
+    workoutLogs: mergeById(pruneMissing(existing.workoutLogs, pkg.workoutLogs, true, "workoutLogs"), incomingUnitsMatch || newer ? keepIncoming(cleanList(pkg.workoutLogs, CLEAN.workout), existing.workoutLogs, "workoutLogs") : []).slice(0, 60).map((log, index) => (index < 15 ? log : (({ exercises, ...rest }) => rest)(log))),
     weeklyCheckIns: mergeById(pruneMissing(existing.weeklyCheckIns, pkg.weeklyCheckIns, true, "weeklyCheckIns"), keepIncoming(cleanList(pkg.weeklyCheckIns, CLEAN.checkIn), existing.weeklyCheckIns, "weeklyCheckIns")).slice(0, 40),
     prepLogs: mergeById(pruneMissing(existing.prepLogs, pkg.prepLogs, true, "prepLogs"), keepIncoming(cleanList(pkg.prepLogs, CLEAN.prep), existing.prepLogs, "prepLogs")).slice(0, 120),
     volumeWeeks: newer ? cleanVolumeWeeks(pkg.volumeWeeks) : safeArray(existing.volumeWeeks),

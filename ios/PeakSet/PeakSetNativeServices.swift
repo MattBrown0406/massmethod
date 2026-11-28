@@ -213,7 +213,8 @@ final class PeakSetHealthKitService {
                 lock.lock()
                 defer { lock.unlock() }
                 if let error {
-                    // Unauthorized types simply return no data; keep other types.
+                    // A type without read access returns no data and no error;
+                    // this is a real failure of the read.
                     if firstError == nil { firstError = error }
                     return
                 }
@@ -240,7 +241,10 @@ final class PeakSetHealthKitService {
         }
 
         group.notify(queue: .global()) {
-            if samples.isEmpty, let firstError {
+            // Part of the window is not the window: the page removes readings
+            // that are missing from a complete read, and treats a successful
+            // read as covering every day since `since`.
+            if let firstError {
                 completion(.failure(firstError))
             } else {
                 completion(.success(samples))

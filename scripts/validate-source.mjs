@@ -2362,5 +2362,51 @@ console.log("Audit round 8 checks passed.");
   run2("completeSet(1, 0); finishWorkout()");
   const started = Date.parse(run2("state.workoutLogs[0].startedAt"));
   assert.ok(Date.now() - started < 10 * 60000, "a workout started hours before its first set is logged from the first set, not the Start tap");
+
+  // Round 3: Apple Health import, nutrition totals, coach merges.
+  const at = (daysAgo, hour = 7) => { const d = new Date(); d.setDate(d.getDate() - daysAgo); d.setHours(hour, 0, 0, 0); return d.toISOString(); };
+  const dayOf = (daysAgo) => { const d = new Date(); d.setDate(d.getDate() - daysAgo); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const startOfDay = (daysAgo) => { const d = new Date(); d.setDate(d.getDate() - daysAgo); d.setHours(0, 0, 0, 0); return d.toISOString(); };
+  const hk3 = makeContext({ profile: { bodyweight: 200 }, healthBody: { enabled: true }, weightLogs: [{ id: "own", date: at(40), bodyweight: 220 }] });
+  const run3 = (code) => vm.runInContext(code, hk3.context);
+  run3("state.healthBody.resyncFrom = '2025-01-01T00:00:00.000Z'; applyHealthBodySamples([], '" + startOfDay(180) + "')");
+  assert.ok(!run3("state.healthBody.lastSyncAt") && run3("state.healthBody.resyncFrom"), "an empty first Health read keeps the history import for the next try");
+  const good = [
+    { type: "weight", id: "a", date: at(2), value: 200, source: "Scale" },
+    { type: "bodyFat", id: "b", date: at(2), value: 15, source: "Scale" },
+    { type: "weight", id: "c", date: at(1), value: 140.2, source: "Scale" },
+    { type: "waist", id: "d", date: at(1), value: 34, source: "Tape" }
+  ];
+  run3(`applyHealthBodySamples(${JSON.stringify(good)}, '${startOfDay(180)}')`);
+  assert.ok(run3("state.healthBody.lastSyncAt") && !run3("state.healthBody.resyncFrom"), "a read with data completes the first sync");
+  assert.equal(run3("state.weightLogs.filter((e) => String(e.id).startsWith('hk-day-')).length"), 2, "Health weigh-ins import");
+  assert.equal(run3("nutritionBodyweight()"), 140.2, "a hand-logged weight weeks older than the newest reading isn't the basis for targets");
+  // The guest's 140.2 reading, the waist and the body fat are deleted in Health.
+  const after = [{ type: "weight", id: "a", date: at(2), value: 200, source: "Scale" }];
+  assert.equal(run3(`applyHealthBodySamples(${JSON.stringify(after)}, '${startOfDay(3)}')`), 2, "two days changed when readings were deleted in Health");
+  assert.equal(run3(`state.weightLogs.some((e) => e.id === 'hk-day-${dayOf(1)}')`), false, "a weigh-in deleted in Apple Health leaves the app");
+  assert.equal(run3(`state.weightLogs.find((e) => e.id === 'hk-day-${dayOf(2)}').bodyFat`), null, "body fat deleted in Apple Health is cleared");
+  assert.equal(run3(`state.measurements.some((e) => e.id === 'hk-m-${dayOf(1)}')`), false, "a waist reading deleted in Apple Health leaves the app");
+  assert.equal(run3("state.weightLogs.some((e) => e.id === 'own')"), true, "hand-logged entries are never removed by a Health sync");
+  assert.equal(run3(`applyHealthBodySamples(${JSON.stringify(after)})`), 0, "a reply without its window removes nothing");
+  assert.equal(run3(`state.weightLogs.some((e) => e.id === 'hk-day-${dayOf(2)}')`), true, "readings older than the window stay");
+  assert.match(read("ios/PeakSet/PeakSetWebView.swift"), /"status": "bodySamples"[^\n]*"since":/, "the body read reply names its window");
+  assert.match(read("ios/PeakSet/PeakSetNativeServices.swift"), /if let firstError \{\s*completion\(\.failure\(firstError\)\)/, "a partial body read is never reported as complete");
+
+  // Nutrition: empty first read, Add Food on a macros-only day, Edit Day across midnight.
+  const setN = (ctx, prefix, values) => { for (const field of ["Kcal", "Protein", "Carbs", "Fat"]) ctx.elements.set(`${prefix}${field}`, { value: String(values[field.toLowerCase()] ?? ""), innerHTML: "", classList: { add() {}, remove() {} } }); };
+  const nu = makeContext({ profile: { bodyweight: 200 }, nutrition: { log: [{ id: `n-${dayOf(0)}`, date: dayOf(0), kcal: null, protein: 150, carbs: 200, fat: 60 }], healthLog: [], highDays: [], health: { enabled: true, resyncFrom: "2025-01-01T00:00:00.000Z" } } });
+  const runNu = (code) => vm.runInContext(code, nu.context);
+  runNu("window.confirm = () => true; applyHealthNutritionDays([], '" + startOfDay(90) + "')");
+  assert.ok(!runNu("state.nutrition.health.lastSyncAt") && runNu("state.nutrition.health.resyncFrom"), "an empty first nutrition read keeps the history import");
+  setN(nu, "nutAdd", { kcal: 300 });
+  runNu("quickAddNutrition()");
+  assert.equal(runNu("nutritionDayKcal(manualNutritionDay(todayNutritionKey()))"), 2240, "Add Food on a macros-only day builds on the day's calories");
+  runNu("toggleNutritionEdit(true)");
+  setN(nu, "nutEdit", { kcal: 2400, protein: 200 });
+  runNu(`nutritionEditDay = '${dayOf(1)}'; saveNutritionDay()`);
+  assert.equal(runNu(`manualNutritionDay('${dayOf(1)}').protein + '|' + nutritionDayKcal(manualNutritionDay(todayNutritionKey()))`), "200|2240", "Edit Day saves to the day it was opened on");
+  assert.match(read("coach.js"), /incomingUnitsMatch \|\| newer \? keepIncoming\(cleanList\(pkg\.workoutLogs/, "an older check-in in other units doesn't merge its workouts");
+  assert.match(read("coach.js"), /await photoThumbnail\(already, 64\)/, "a coach photo whose file is missing is stored again");
   console.log("Nov 28 audit fix checks passed.");
 }

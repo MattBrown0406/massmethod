@@ -291,7 +291,7 @@ Object.assign(live.elements.get("activeExerciseSets"), { value: "99" });
 Object.assign(live.elements.get("activeExerciseDropSets"), { value: "-2" });
 assert.equal(vm.runInContext("addExerciseToActiveWorkout()", live.context), true, "opposite out-of-range counts must normalize safely");
 const maximumAddition = JSON.parse(vm.runInContext("JSON.stringify({ targetSets: state.activeWorkout.exercises.at(-1).targetSets, targetDropSets: state.activeWorkout.exercises.at(-1).targetDropSets, rowCount: state.activeWorkout.exercises.at(-1).sets.length })", live.context));
-assert.deepEqual(maximumAddition, { targetSets: 10, targetDropSets: 0, rowCount: 10 }, "high/negative counts must clamp to supported bounds");
+assert.deepEqual(maximumAddition, { targetSets: 12, targetDropSets: 0, rowCount: 12 }, "high/negative counts must clamp to supported bounds");
 
 const travel = makeContext();
 vm.runInContext("startWorkout('road-gym-full')", travel.context);
@@ -2253,3 +2253,177 @@ console.log("Audit round 8 checks passed.");
   console.log("Trip week-shift checks passed.");
 }
 
+
+// Nov 28 audit fixes: travel rotation, dumbbell caps at a full gym, paused
+// deload targets, weak-point targets, bar math without a bar, posing timer.
+{
+  const day = (offset) => new Date(Date.now() - offset * 86400000).toISOString();
+  const au = makeContext({
+    profile: { bodyweight: 200 },
+    workoutLogs: [
+      { id: "l1", date: day(1), title: "Legs", sets: [{ exerciseId: "goblet-squat", weight: "50", reps: "12" }, { exerciseId: "bench-leg-raise", weight: "0", reps: "15" }] },
+      { id: "l2", date: day(2), title: "Chest", sets: [{ exerciseId: "flat-db-press", weight: "50", reps: "12" }, { exerciseId: "bench-leg-raise", weight: "0", reps: "15" }] }
+    ]
+  });
+  const run = (code) => vm.runInContext(code, au.context);
+  run("selectEquipmentProfile('hotel-dumbbells')");
+  const picked = run("JSON.stringify(bestTravelPlan().exercises.map((row) => exerciseById(row[0]).muscle))");
+  assert.ok(!JSON.parse(picked).some((muscle) => muscle === "legs" || muscle === "chest"), `ab finishers don't make every travel plan look equally stale (picked ${run("bestTravelPlan().id")})`);
+
+  // The full gym has a barbell, so "Barbell or dumbbell" lifts aren't capped there.
+  run("selectEquipmentProfile('all-equipment'); setDumbbellCap('all-equipment', '100')");
+  const barbellFirst = run("exerciseLibrary.find((item) => /^barbell or dumbbell/i.test(item.equipment))?.id");
+  assert.ok(barbellFirst, "the library has a barbell-or-dumbbell lift");
+  assert.equal(run(`isCappedDumbbellExercise('${barbellFirst}')`), false, "a full gym's dumbbell limit leaves barbell-first lifts alone");
+  assert.equal(run("isCappedDumbbellExercise('flat-db-press')"), true, "dumbbell lifts are still capped at a full gym with a limit");
+  run("selectEquipmentProfile('hotel-dumbbells')");
+  assert.equal(run(`isCappedDumbbellExercise('${barbellFirst}')`), true, "without a barbell the same lift is dumbbell work and is capped");
+
+  // Warm-up helper: no bar math in a gym without the bar.
+  assert.equal(run("barKind('Barbell or dumbbell, bench')"), "", "a dumbbell-only gym gets no barbell plate math");
+  run("selectEquipmentProfile('all-equipment')");
+  assert.equal(run("barKind('Barbell or dumbbell, bench')"), "barbell", "a full gym keeps the barbell plate math");
+  assert.equal(run("barKind('Smith machine')"), "smith", "a full gym keeps the Smith bar");
+  run("startWorkout('room-full'); window.__k1 = loadHelperKey(state.activeWorkout.exercises[0], 0)");
+  assert.ok(run("window.__k1.startsWith(state.activeWorkout.id)"), "typed warm-up weights belong to one workout");
+
+  // Volume targets never extrapolate past the last build week or above the maximum.
+  const chest = run("JSON.stringify(MUSCLE_GROUPS.find((g) => g.key === 'chest'))");
+  const { high, max } = JSON.parse(chest);
+  run("state.trainingBlock = { id: 'b', name: 'B', startDate: dateKey(addDays(startOfWeek(new Date()), -28)), accumulationWeeks: 4, deload: true, focus: [] }");
+  assert.equal(run("groupWeeklyTarget(MUSCLE_GROUPS.find((g) => g.key === 'chest'), { status: 'active', weekIndex: 4, deload: false }).high"), high, "a paused deload week trains at the last build week's target");
+  run("state.trainingBlock.focus = ['chest']");
+  const focused = run("JSON.stringify(groupWeeklyTarget(MUSCLE_GROUPS.find((g) => g.key === 'chest'), { status: 'active', weekIndex: 3, deload: false }))");
+  assert.ok(JSON.parse(focused).high <= max, "a weak-point target stays within the recoverable maximum");
+  assert.equal(run(`volumeStatus(${JSON.parse(focused).high}, MUSCLE_GROUPS.find((g) => g.key === 'chest'), ${focused}).key`), "on", "reaching a weak-point target reads On target");
+
+  // Ending or moving a trip clears a home-gym pick; the pause line follows the block.
+  run("state.trip = { active: true, startedOn: dateKey(new Date()), until: dateKey(addDays(new Date(), 6)), profileId: 'hotel-dumbbells', previousProfileId: 'all-equipment', pauseBlock: true, blockId: 'b', blockStartDate: state.trainingBlock.startDate }; state.activeEquipmentProfileId = 'hotel-dumbbells'; state.activeWorkout = null");
+  assert.match(run("renderTripCard()"), /training block is paused/, "a paused trip says the block is paused");
+  run("state.trainingBlock = { ...state.trainingBlock, id: 'new-block' }");
+  assert.doesNotMatch(run("renderTripCard()"), /training block is paused/, "a block started during the trip isn't called paused");
+  run("state.todayWorkoutPick = 'chest-road-db'; changeTripProfile('hotel-room')");
+  assert.equal(run("state.todayWorkoutPick"), "recommended", "changing gyms mid-trip clears the earlier pick");
+  run("state.todayWorkoutPick = 'room-full'; endTrip(false)");
+  assert.equal(run("state.todayWorkoutPick"), "recommended", "coming home clears the trip's pick");
+
+  // A new install's Road Gym carries the 50 lb limit the travel copy promises.
+  const fresh = makeContext();
+  assert.equal(vm.runInContext("state.equipmentProfiles.find((p) => p.id === 'road-gym').maxDumbbell", fresh.context), 50, "a new install's Road Gym has its dumbbell limit");
+
+  // A locked phone pauses posing practice instead of logging locked time.
+  assert.match(read("prep.js"), /visibilitychange[\s\S]{0,120}document\.hidden && posingSession\?\.startedAt\) pausePosingRoutine\(\)/, "posing practice pauses when the page is hidden");
+
+  // Native: backups on a new phone, per-athlete pruning, Health permission, Lock Screen details.
+  const backupSwift = read("ios/PeakSet/PeakSetBackupService.swift");
+  assert.match(backupSwift, /waitedForICloudListing[\s\S]*startDownloadingUbiquitousItem/, "the first backup listing waits for iCloud to report its files");
+  assert.match(backupSwift, /kept\[owner\(url\)/, "old backups are pruned per athlete");
+  assert.match(read("ios/PeakSet/PeakSetNativeServices.swift"), /authorizationStatus\(for: HKObjectType\.workoutType\(\)\) == \.notDetermined[\s\S]*requestAuthorization/, "saving a workout asks for Health permission when it was never asked");
+  assert.match(read("ios/PeakSet/PeakSetWatchBridge.swift"), /PeakSetLiveActivityManager\.shared\.update\(/, "a watch set with no rest still updates the Lock Screen");
+
+  // Round 2: workout length in Health, idle rest buttons, stale measurement
+  // progress, progression wording, undo after Return to Workout, history.
+  const iso = (daysAgo) => new Date(Date.now() - daysAgo * 86400000).toISOString();
+  const r2 = makeContext({
+    profile: { bodyweight: 200 },
+    measurements: [
+      { id: "m1", date: iso(160), chest: 44, waist: 34 },
+      { id: "m2", date: iso(150), chest: 44.5, waist: 34 },
+      { id: "m3", date: iso(8), waist: 36 },
+      { id: "m4", date: iso(1), waist: 37 }
+    ],
+    workoutLogs: [
+      { id: "w1", date: iso(3), title: "Chest", sets: [8, 8, 8].map((reps) => ({ exerciseId: "barbell-bench", exercise: "Barbell Bench Press", weight: "225", reps: String(reps), rir: "4" })) },
+      { id: "w2", date: iso(2), title: "Room", sets: [15, 12].map((reps) => ({ exerciseId: "push-up", exercise: "Push-Up", weight: "0", reps: String(reps) })) }
+    ]
+  });
+  const run2 = (code) => vm.runInContext(code, r2.context);
+  assert.equal(run2("physiqueMeasurementProgressStatus().done"), false, "a gain taped months ago isn't this check-in's progress");
+  const advice = run2("progressionSuggestion({ id: 'barbell-bench', targetReps: '6-8' })");
+  assert.ok(/reps to spare/.test(advice) && !/add reps until/.test(advice), "sets at the top of the range with reps in reserve are told to add load");
+  const pushUps = run2("JSON.stringify((({ repsBased, bestSessionVolume, recentSessions }) => ({ repsBased, bestSessionVolume, first: historySetSummary(recentSessions[0].sets[0]) }))(exerciseHistoryData('push-up')))");
+  assert.deepEqual(JSON.parse(pushUps), { repsBased: true, bestSessionVolume: 27, first: "15 reps" }, "bodyweight-only history counts reps instead of showing no weight and zero volume");
+  assert.equal(run2("planRepsText('12 > 10 > 8')"), "12 > 10 > 8", "a typed rep scheme with > is kept");
+  assert.equal(run2("planRepsText('<img src=x onerror=alert(1)>')"), "8-12", "markup in a rep scheme is still replaced");
+
+  run2("startWorkout('chest-density')");
+  const plannedRest = run2("state.activeWorkout.exercises[0].rest");
+  run2("adjustRest(15)");
+  assert.equal(run2("state.activeWorkout.exercises[0].rest"), Math.min(300, plannedRest + 15), "+15s with no rest running lengthens the next rest");
+  assert.equal(run2("timerDisplaySeconds()"), Math.min(300, plannedRest + 15), "the idle timer shows the rest that will actually start");
+  run2("state.activeWorkout.startedAt = new Date(Date.now() - 11 * 3600000).toISOString(); state.activeWorkout.exercises[0].sets[0].weight = '100'; state.activeWorkout.exercises[0].sets[0].reps = '10'; completeSet(0, 0)");
+  assert.equal(run2("state.timer.running && state.timer.exerciseIndex"), 0, "completing a set starts its rest");
+  run2("closeRestOverlay()");
+  assert.equal(run2("state.timer.exerciseIndex"), 0, "Return to Workout keeps the running rest tied to its exercise");
+  run2("moveActiveWorkoutExercise(0, 1)");
+  assert.equal(run2("state.activeWorkout.lastSetKey"), "1-0", "the last set's key follows its exercise when reordered");
+  run2("completeSet(1, 0)");
+  assert.equal(run2("state.timer.running"), false, "undoing that set after Return to Workout cancels its rest");
+  assert.equal(run2("state.activeWorkout.firstSetAt"), undefined, "an undone first set doesn't date the workout's start");
+  run2("state.timer.fullscreen = true; adjustRest(15); state.timer.fullscreen = false");
+  assert.equal(run2("state.activeWorkout.exercises[1].rest"), Math.min(300, plannedRest + 15), "the buttons on the Rest complete screen change no planned rest");
+  run2("completeSet(1, 0); finishWorkout()");
+  const started = Date.parse(run2("state.workoutLogs[0].startedAt"));
+  // In a superset the rest follows the exercise that finishes the round.
+  run2("startWorkout('express-lower-db'); window.__pair = state.activeWorkout.exercises.filter((item) => item.group && item.group === state.activeWorkout.exercises.find((e) => e.group).group)");
+  assert.ok(run2("window.__pair.length >= 2"), "the express lower plan has a superset");
+  run2("const first = state.activeWorkout.exercises.indexOf(window.__pair[0]); state.activeWorkout.lastExerciseIndex = first");
+  assert.equal(run2("upcomingRestExercise() === window.__pair[window.__pair.length - 1]"), true, "the idle timer shows the rest of the exercise that finishes the superset round");
+  run2("cancelWorkout()");
+  assert.ok(Date.now() - started < 10 * 60000, "a workout started hours before its first set is logged from the first set, not the Start tap");
+
+  // Round 3: Apple Health import, nutrition totals, coach merges.
+  const at = (daysAgo, hour = 7) => { const d = new Date(); d.setDate(d.getDate() - daysAgo); d.setHours(hour, 0, 0, 0); return d.toISOString(); };
+  const dayOf = (daysAgo) => { const d = new Date(); d.setDate(d.getDate() - daysAgo); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const startOfDay = (daysAgo) => { const d = new Date(); d.setDate(d.getDate() - daysAgo); d.setHours(0, 0, 0, 0); return d.toISOString(); };
+  const hk3 = makeContext({ profile: { bodyweight: 200 }, healthBody: { enabled: true }, weightLogs: [{ id: "own", date: at(40), bodyweight: 220 }] });
+  const run3 = (code) => vm.runInContext(code, hk3.context);
+  run3("state.healthBody.resyncFrom = '2025-01-01T00:00:00.000Z'; applyHealthBodySamples([], '" + startOfDay(180) + "')");
+  assert.ok(!run3("state.healthBody.lastSyncAt") && run3("state.healthBody.resyncFrom"), "an empty first Health read keeps the history import for the next try");
+  const good = [
+    { type: "weight", id: "a", date: at(2), value: 200, source: "Scale" },
+    { type: "bodyFat", id: "b", date: at(2), value: 15, source: "Scale" },
+    { type: "weight", id: "c", date: at(1), value: 140.2, source: "Scale" },
+    { type: "waist", id: "d", date: at(1), value: 34, source: "Tape" }
+  ];
+  run3(`applyHealthBodySamples(${JSON.stringify(good)}, '${startOfDay(180)}')`);
+  assert.ok(run3("state.healthBody.lastSyncAt") && !run3("state.healthBody.resyncFrom"), "a read with data completes the first sync");
+  assert.equal(run3("state.weightLogs.filter((e) => String(e.id).startsWith('hk-day-')).length"), 2, "Health weigh-ins import");
+  assert.equal(run3("nutritionBodyweight()"), 140.2, "a hand-logged weight weeks older than the newest reading isn't the basis for targets");
+  // The guest's 140.2 reading, the waist and the body fat are deleted in Health.
+  // With read access switched off Health answers "nothing" without an error:
+  // that must not look like every reading being deleted.
+  assert.equal(run3(`applyHealthBodySamples([], '${startOfDay(3)}')`), 0, "an empty Health reply removes nothing");
+  assert.equal(run3(`applyHealthBodySamples(${JSON.stringify([{ type: "weight", id: "a", date: at(2), value: 200, source: "Scale" }, { type: "weight", id: "c", date: at(1), value: 140.2, source: "Scale" }])}, '${startOfDay(3)}')`), 0, "a reply with no body fat or waist at all leaves those readings alone");
+  const after = [
+    { type: "weight", id: "a", date: at(2), value: 200, source: "Scale" },
+    { type: "bodyFat", id: "e", date: at(0, 6), value: 14.5, source: "Scale" },
+    { type: "waist", id: "f", date: at(0, 6), value: 33.5, source: "Tape" }
+  ];
+  assert.equal(run3(`applyHealthBodySamples(${JSON.stringify(after)}, '${startOfDay(3)}')`), 3, "the days with readings deleted in Health (and today's new ones) changed");
+  assert.equal(run3(`state.weightLogs.some((e) => e.id === 'hk-day-${dayOf(1)}')`), false, "a weigh-in deleted in Apple Health leaves the app");
+  assert.equal(run3(`state.weightLogs.find((e) => e.id === 'hk-day-${dayOf(2)}').bodyFat`), null, "body fat deleted in Apple Health is cleared");
+  assert.equal(run3(`state.measurements.some((e) => e.id === 'hk-m-${dayOf(1)}')`), false, "a waist reading deleted in Apple Health leaves the app");
+  assert.equal(run3("state.weightLogs.some((e) => e.id === 'own')"), true, "hand-logged entries are never removed by a Health sync");
+  assert.equal(run3(`applyHealthBodySamples(${JSON.stringify(after)})`), 0, "a reply without its window removes nothing");
+  assert.equal(run3(`state.weightLogs.some((e) => e.id === 'hk-day-${dayOf(2)}')`), true, "readings older than the window stay");
+  assert.match(read("ios/PeakSet/PeakSetWebView.swift"), /"status": "bodySamples"[^\n]*"since":/, "the body read reply names its window");
+  assert.match(read("ios/PeakSet/PeakSetNativeServices.swift"), /if let firstError \{\s*completion\(\.failure\(firstError\)\)/, "a partial body read is never reported as complete");
+
+  // Nutrition: empty first read, Add Food on a macros-only day, Edit Day across midnight.
+  const setN = (ctx, prefix, values) => { for (const field of ["Kcal", "Protein", "Carbs", "Fat"]) ctx.elements.set(`${prefix}${field}`, { value: String(values[field.toLowerCase()] ?? ""), innerHTML: "", classList: { add() {}, remove() {} } }); };
+  const nu = makeContext({ profile: { bodyweight: 200 }, nutrition: { log: [{ id: `n-${dayOf(0)}`, date: dayOf(0), kcal: null, protein: 150, carbs: 200, fat: 60 }], healthLog: [], highDays: [], health: { enabled: true, resyncFrom: "2025-01-01T00:00:00.000Z" } } });
+  const runNu = (code) => vm.runInContext(code, nu.context);
+  runNu("window.confirm = () => true; applyHealthNutritionDays([], '" + startOfDay(90) + "')");
+  assert.ok(!runNu("state.nutrition.health.lastSyncAt") && runNu("state.nutrition.health.resyncFrom"), "an empty first nutrition read keeps the history import");
+  setN(nu, "nutAdd", { kcal: 300 });
+  runNu("quickAddNutrition()");
+  assert.equal(runNu("nutritionDayKcal(manualNutritionDay(todayNutritionKey()))"), 2240, "Add Food on a macros-only day builds on the day's calories");
+  runNu("toggleNutritionEdit(true)");
+  setN(nu, "nutEdit", { kcal: 2400, protein: 200 });
+  runNu(`nutritionEditDay = '${dayOf(1)}'; saveNutritionDay()`);
+  assert.equal(runNu(`manualNutritionDay('${dayOf(1)}').protein + '|' + nutritionDayKcal(manualNutritionDay(todayNutritionKey()))`), "200|2240", "Edit Day saves to the day it was opened on");
+  assert.match(read("coach.js"), /incomingUnitsMatch \|\| newer \? keepIncoming\(cleanList\(pkg\.workoutLogs/, "an older check-in in other units doesn't merge its workouts");
+  assert.match(read("coach.js"), /await photoThumbnail\(already, 64\)/, "a coach photo whose file is missing is stored again");
+  console.log("Nov 28 audit fix checks passed.");
+}

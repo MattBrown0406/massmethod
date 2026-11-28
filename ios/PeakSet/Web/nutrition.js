@@ -26,6 +26,9 @@ const NUTRITION_DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 const NUTRITION_DRAFT_FIELD = /^nut[A-Z]/;
 let nutritionSyncInFlight = false;
 let nutritionEditOpen = false;
+// The day Edit Day was opened on: saving after midnight must not write
+// yesterday's totals onto the new day.
+let nutritionEditDay = null;
 let nutritionFormBeingSaved = null;
 
 // ---------- Values ----------
@@ -250,7 +253,10 @@ function nutritionBodyweight() {
   // A hand-logged weigh-in first; the newest of any kind otherwise.
   const own = state.weightLogs.find((entry) => !String(entry.id || "").startsWith("hk-") && Number(entry.bodyweight) > 0);
   const any = state.weightLogs.find((entry) => Number(entry.bodyweight) > 0);
-  const value = Number(own?.bodyweight ?? any?.bodyweight ?? state.profile?.bodyweight);
+  // A hand-logged weight from weeks before the newest reading (a smart-scale
+  // user who typed one in at setup) no longer describes the athlete.
+  const outdated = own && any && any !== own && Date.parse(any.date) - Date.parse(own.date) > 14 * 86400000;
+  const value = Number((outdated ? any : own ?? any)?.bodyweight ?? state.profile?.bodyweight);
   return value > 0 ? value : null;
 }
 
@@ -320,7 +326,10 @@ function quickAddNutrition() {
     const healthDay = state.nutrition.healthLog.find((entry) => entry.date === day);
     if (!manual && healthDay && !window.confirm("Today's totals come from Apple Health. Logging food here starts a hand-logged day that replaces them for today. Continue?")) return false;
     const base = manual || { kcal: null, protein: null, carbs: null, fat: null };
-    const next = Object.fromEntries(NUTRITION_FIELDS.map((field) => [field, added[field] === null ? base[field] : Math.min(NUTRITION_LIMITS[field], (base[field] || 0) + added[field])]));
+    // A day logged as macros only shows calories worked out from them; adding
+    // food builds on that number instead of starting again from zero.
+    const startFrom = (field) => (field === "kcal" ? base.kcal ?? nutritionDayKcal(base) : base[field]) || 0;
+    const next = Object.fromEntries(NUTRITION_FIELDS.map((field) => [field, added[field] === null ? base[field] : Math.min(NUTRITION_LIMITS[field], startFrom(field) + added[field])]));
     upsertManualNutritionDay(day, next);
     saveState();
     toast("Added to today.");
@@ -331,7 +340,12 @@ function quickAddNutrition() {
 
 function toggleNutritionEdit(open = !nutritionEditOpen) {
   nutritionEditOpen = Boolean(open);
+  nutritionEditDay = nutritionEditOpen ? todayNutritionKey() : null;
   render();
+}
+
+function nutritionEditingDay() {
+  return nutritionEditOpen && isNutritionDayKey(nutritionEditDay) ? nutritionEditDay : todayNutritionKey();
 }
 
 function saveNutritionDay() {
@@ -339,15 +353,16 @@ function saveNutritionDay() {
   return withNutritionForm(/^nutEdit/, () => {
     const { values, invalid } = readNutritionInputs("nutEdit");
     if (invalid) return toast("Enter calories and grams as positive numbers.");
-    const day = todayNutritionKey();
+    const day = nutritionEditingDay();
     if (!hasNutritionValue(values)) {
       state.nutrition.log = state.nutrition.log.filter((entry) => entry.date !== day);
     } else {
       upsertManualNutritionDay(day, values);
     }
     nutritionEditOpen = false;
+    nutritionEditDay = null;
     saveState();
-    toast("Today's totals saved.");
+    toast(day === todayNutritionKey() ? "Today's totals saved." : `Totals saved for ${formatShortDate(day)}.`);
     render();
     return true;
   });
@@ -427,6 +442,9 @@ function clearNutritionTargets() {
 
 // ---------- Apple Health ----------
 
+// When the first read came back empty (not saved: it only spaces out retries).
+let nutritionEmptyFirstReadAt = 0;
+
 function syncHealthNutrition(force = false) {
   nutritionReady();
   const bridge = healthBridge();
@@ -434,6 +452,7 @@ function syncHealthNutrition(force = false) {
   if (!bridge || !health.enabled || nutritionSyncInFlight) return false;
   const last = Date.parse(health.lastSyncAt || "");
   if (!force && Number.isFinite(last) && Date.now() - last < NUTRITION_HEALTH_AUTO_SYNC_MS) return false;
+  if (!force && Date.now() - nutritionEmptyFirstReadAt < NUTRITION_HEALTH_AUTO_SYNC_MS) return false;
   // Re-read a few days of overlap: food logged late (or edited) in the food
   // app changes recent totals. Whole local days, so each sum is complete.
   const resyncFrom = Date.parse(health.resyncFrom || "");
@@ -483,8 +502,14 @@ function applyHealthNutritionDays(days, since) {
   // HealthKit hides read denial by returning no data; on a first sync that is
   // far more likely than an empty food log, so point there.
   const firstSync = !nutrition.health.lastSyncAt;
-  nutrition.health.lastSyncAt = new Date().toISOString();
-  delete nutrition.health.resyncFrom;
+  // An empty first read usually means read access is off. Keep the history
+  // import for the next try instead of spending it on nothing.
+  const emptyFirstRead = firstSync && !incoming.size && !changed;
+  nutritionEmptyFirstReadAt = emptyFirstRead ? Date.now() : 0;
+  if (!emptyFirstRead) {
+    nutrition.health.lastSyncAt = new Date().toISOString();
+    delete nutrition.health.resyncFrom;
+  }
   nutrition.health.lastResult = changed
     ? `Updated ${changed} ${changed === 1 ? "day" : "days"} of nutrition from Apple Health.`
     : firstSync && !incoming.size
@@ -768,8 +793,8 @@ function renderTodayNutritionCard() {
       ${target ? `<div class="volume-list">${renderNutritionBars(entry || {}, target)}</div>` : `<p class="muted compact-note">Set daily calorie and macro targets on Progress to track them here. <button class="ghost-btn compact-btn" onclick="openNutritionTargets()">Set Targets</button></p>`}
       ${fromHealth ? '<p class="muted compact-note">From Apple Health. Adding food here starts a hand-logged day that replaces it for today.</p>' : ""}
       ${nutritionEditOpen ? `
-        <p class="muted compact-note">Today's totals (leave a box empty if you didn't track it).</p>
-        ${nutritionInputs("nutEdit", manual || {})}
+        <p class="muted compact-note">${nutritionEditingDay() === day ? "Today's totals" : `Totals for ${escapeHtml(formatShortDate(nutritionEditingDay()))}`} (leave a box empty if you didn't track it).</p>
+        ${nutritionInputs("nutEdit", manualNutritionDay(nutritionEditingDay()) || {})}
         <div class="actions" style="margin-top:10px"><button class="primary-btn" onclick="saveNutritionDay()">Save Totals</button><button class="ghost-btn" onclick="toggleNutritionEdit(false)">Cancel</button></div>
       ` : `
         ${nutritionInputs("nutAdd", {}, { kcal: "auto from macros" })}
@@ -901,7 +926,7 @@ registerMoreSection(29, () => nutritionReady() && `
     <p class="muted">Bring in daily calories, protein, carbs and fat from apps that write to Apple Health, such as MacroFactor, MyFitnessPal, Cronometer and Lose It. Mass Method keeps one total per day, and any day you log by hand always wins. Imported nutrition is never included in automatic iCloud backups.</p>
     <label class="toggle-row"><input type="checkbox" ${state.nutrition.health.enabled ? "checked" : ""} onchange="setHealthNutritionEnabled(this.checked)" /> <span>Import nutrition from Apple Health automatically</span></label>
     ${state.nutrition.health.enabled ? `
-      <p class="muted compact-note">${escapeHtml(state.nutrition.health.lastResult || "Waiting for the first sync.")}${Number.isFinite(Date.parse(state.nutrition.health.lastSyncAt)) ? ` Last checked ${new Date(state.nutrition.health.lastSyncAt).toLocaleString()}.` : ""}</p>
+      <p class="muted compact-note">${escapeHtml(state.nutrition.health.lastResult || "Waiting for the first sync.")}${Number.isFinite(Date.parse(state.nutrition.health.lastSyncAt)) ? ` Last checked ${new Date(state.nutrition.health.lastSyncAt).toLocaleString()}.` : nutritionEmptyFirstReadAt ? ` Last checked ${new Date(nutritionEmptyFirstReadAt).toLocaleString()}.` : ""}</p>
       <div class="actions"><button class="secondary-btn" onclick="syncNutritionNow()">Sync Now</button><button class="ghost-btn danger" onclick="removeHealthNutrition()">Remove Imported Nutrition</button></div>
     ` : ""}
   </section>

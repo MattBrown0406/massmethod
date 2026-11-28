@@ -384,9 +384,12 @@ struct PeakSetWebView: UIViewRepresentable {
                     ] })
                 }
             case "readBody":
-                let since = (payload["since"] as? String).flatMap(parseISODate) ?? Date().addingTimeInterval(-180 * 86400)
+                let sinceText = payload["since"] as? String ?? ""
+                let parsedSince = parseISODate(sinceText)
+                let since = parsedSince ?? Date().addingTimeInterval(-180 * 86400)
                 service.readBodySamples(since: since, kilograms: (payload["unit"] as? String) == "kg", centimeters: (payload["lengthUnit"] as? String) == "cm") { [weak self] result in
-                    self?.sendHealthKitResult(action: action, result.map { samples -> [String: Any] in ["status": "bodySamples", "samples": samples, "unit": (payload["unit"] as? String) ?? "lb"] })
+                    // The window goes back so the page can drop readings deleted in Health.
+                    self?.sendHealthKitResult(action: action, result.map { samples -> [String: Any] in ["status": "bodySamples", "samples": samples, "unit": (payload["unit"] as? String) ?? "lb", "since": parsedSince == nil ? "" : sinceText] })
                 }
             case "readNutrition":
                 let sinceText = payload["since"] as? String ?? ""

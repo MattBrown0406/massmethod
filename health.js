@@ -37,11 +37,15 @@ function startOfLocalDay(date) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
+// When the first read came back empty (not saved: it only spaces out retries).
+let healthEmptyFirstReadAt = 0;
+
 function syncHealthBody(force = false) {
   const bridge = healthBridge();
   if (!bridge || !state.healthBody?.enabled || healthSyncInFlight) return false;
   const last = Date.parse(state.healthBody.lastSyncAt || "");
   if (!force && Number.isFinite(last) && Date.now() - last < HEALTH_AUTO_SYNC_MS) return false;
+  if (!force && Date.now() - healthEmptyFirstReadAt < HEALTH_AUTO_SYNC_MS) return false;
   // Re-read a few days of overlap so late-arriving scale readings are caught.
   // Start at local midnight so the oldest day in the window is read whole and
   // its first reading stays the first reading.
@@ -93,7 +97,82 @@ function upsertHealthMeasurement(day, fields, sourceDate) {
   return changed;
 }
 
-function applyHealthBodySamples(samples) {
+function clearHealthField(entry, field) {
+  if (!Array.isArray(entry.healthFields) || !entry.healthFields.includes(field)) return false;
+  entry[field] = null;
+  entry.healthFields = entry.healthFields.filter((item) => item !== field);
+  if (!entry.healthFields.length) delete entry.healthFields;
+  return true;
+}
+
+// Inside the window just read, anything imported earlier that Apple Health no
+// longer has was deleted there (a guest's weigh-in on the scale, a mistyped
+// reading). Hand-typed values are never touched. Returns the days changed.
+// A kind of reading is only pruned when the reply holds at least one of that
+// kind: with read access switched off Health answers "nothing" without an
+// error, and that must not look like everything being deleted.
+function pruneHealthBodyData(days, sinceDay) {
+  const changed = new Set();
+  const seen = new Set([...days.values()].flatMap((slot) => Object.keys(slot)));
+  const slotFor = (day) => days.get(day) || {};
+  state.weightLogs = state.weightLogs.filter((entry) => {
+    const id = String(entry?.id || "");
+    if (id.startsWith("hk-day-")) {
+      const day = id.slice(7);
+      if (day < sinceDay) return true;
+      const slot = slotFor(day);
+      if (!slot.weight) {
+        if (!seen.has("weight")) return true;
+        recordDeletedLog("weight", id);
+        changed.add(day);
+        return false;
+      }
+      ["bodyFat", "leanMass"].forEach((field) => {
+        if (seen.has(field) && !slot[field] && entry[field] !== null && entry[field] !== undefined) {
+          entry[field] = null;
+          changed.add(day);
+        }
+      });
+      return true;
+    }
+    const day = localDayKey(entry?.date);
+    if (!day || day < sinceDay) return true;
+    ["bodyFat", "leanMass"].forEach((field) => {
+      if (seen.has(field) && !slotFor(day)[field] && clearHealthField(entry, field)) changed.add(day);
+    });
+    return true;
+  });
+  state.measurements = state.measurements.filter((entry) => {
+    const id = String(entry?.id || "");
+    const ownEntry = id.startsWith("hk-m-");
+    const day = ownEntry ? id.slice(5) : localDayKey(entry?.date);
+    if (!day || day < sinceDay) return true;
+    const slot = slotFor(day);
+    if (!ownEntry) {
+      ["waist", "bodyFat"].forEach((field) => {
+        if (seen.has(field) && !slot[field] && clearHealthField(entry, field)) changed.add(day);
+      });
+      return true;
+    }
+    let removedField = false;
+    ["waist", "bodyFat"].forEach((field) => {
+      if (seen.has(field) && !slot[field] && entry[field] !== null && entry[field] !== undefined) {
+        removedField = true;
+        delete entry[field];
+        changed.add(day);
+      }
+    });
+    const empty = removedField && !["waist", "bodyFat"].some((field) => Number(entry[field]) > 0);
+    if (empty) {
+      recordDeletedLog("measurement", id);
+      changed.add(day);
+    }
+    return !empty;
+  });
+  return changed;
+}
+
+function applyHealthBodySamples(samples, since = null) {
   const days = new Map();
   (Array.isArray(samples) ? samples : []).forEach((sample) => {
     const value = Number(sample?.value);
@@ -107,7 +186,8 @@ function applyHealthBodySamples(samples) {
     }
   });
 
-  let changedDays = 0;
+  const sinceDay = typeof since === "string" && since ? localDayKey(since) : null;
+  const changedDaySet = sinceDay ? pruneHealthBodyData(days, sinceDay) : new Set();
   for (const [day, slot] of days) {
     let changed = 0;
     const manualWeight = state.weightLogs.find((entry) => !isHealthEntry(entry) && localDayKey(entry.date) === day);
@@ -150,8 +230,9 @@ function applyHealthBodySamples(samples) {
     if (Object.keys(measurementFields).length) {
       changed += upsertHealthMeasurement(day, measurementFields, (slot.waist || slot.bodyFat).date);
     }
-    if (changed) changedDays += 1;
+    if (changed) changedDaySet.add(day);
   }
+  const changedDays = changedDaySet.size;
 
   const newestFirst = (a, b) => new Date(b.date) - new Date(a.date);
   state.weightLogs.sort(newestFirst);
@@ -160,8 +241,14 @@ function applyHealthBodySamples(samples) {
   // HealthKit hides read denial by returning no samples. On a first sync
   // that is far more likely than an empty Health history, so point there.
   const firstSync = !state.healthBody.lastSyncAt;
-  state.healthBody.lastSyncAt = new Date().toISOString();
-  delete state.healthBody.resyncFrom;
+  // An empty first read usually means read access is off. Keep the history
+  // import for the next try instead of spending it on nothing.
+  const emptyFirstRead = firstSync && !changedDays && !(Array.isArray(samples) && samples.length);
+  healthEmptyFirstReadAt = emptyFirstRead ? Date.now() : 0;
+  if (!emptyFirstRead) {
+    state.healthBody.lastSyncAt = new Date().toISOString();
+    delete state.healthBody.resyncFrom;
+  }
   state.healthBody.lastResult = changedDays
     ? `Updated ${changedDays} ${changedDays === 1 ? "day" : "days"} from Apple Health.`
     : firstSync && !(Array.isArray(samples) && samples.length)
@@ -221,7 +308,7 @@ window.handleNativeHealthKit = function handleNativeHealthKitWithBody(payload) {
     healthSyncInFlight = false;
     // Ignore a read that finished after Health was turned off or units changed.
     if (!state.healthBody?.enabled || (payload.unit && payload.unit !== weightUnit())) return;
-    applyHealthBodySamples(payload.samples);
+    applyHealthBodySamples(payload.samples, payload.since);
     return;
   }
   if (payload?.status === "error" && payload.action === "readBody") {
@@ -319,7 +406,7 @@ registerMoreSection(28, () => `
     <p class="muted">Import body weight, body fat %, lean body mass, and waist from Apple Health (smart scales, tape apps, DEXA, and more). Mass Method keeps the first reading each day, and anything you log by hand always wins.</p>
     <label class="toggle-row"><input type="checkbox" ${state.healthBody?.enabled ? "checked" : ""} onchange="setHealthBodyEnabled(this.checked)" /> <span>Import body data from Apple Health automatically</span></label>
     ${state.healthBody?.enabled ? `
-      <p class="muted compact-note">${escapeHtml(state.healthBody.lastResult || "Waiting for the first sync.")}${Number.isFinite(Date.parse(state.healthBody.lastSyncAt)) ? ` Last checked ${new Date(state.healthBody.lastSyncAt).toLocaleString()}.` : ""}</p>
+      <p class="muted compact-note">${escapeHtml(state.healthBody.lastResult || "Waiting for the first sync.")}${Number.isFinite(Date.parse(state.healthBody.lastSyncAt)) ? ` Last checked ${new Date(state.healthBody.lastSyncAt).toLocaleString()}.` : healthEmptyFirstReadAt ? ` Last checked ${new Date(healthEmptyFirstReadAt).toLocaleString()}.` : ""}</p>
       <div class="actions"><button class="secondary-btn" onclick="syncHealthNow()">Sync Now</button><button class="ghost-btn danger" onclick="removeHealthImports()">Remove Imported Data</button></div>
     ` : ""}
     <p class="muted compact-note">If nothing imports, allow Mass Method under Settings › Health › Data Access &amp; Devices.</p>

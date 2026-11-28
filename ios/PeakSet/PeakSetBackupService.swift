@@ -41,6 +41,9 @@ final class PeakSetBackupService {
     private let downloadTimeout: TimeInterval = 30
     private let fileManager = FileManager.default
     private let keepCount = 30
+    private let listingTimeout: TimeInterval = 8
+    /// Only touched on `queue`.
+    private var waitedForICloudListing = false
     /// Set when a restore from iCloud succeeds and cleared once every mirrored
     /// photo has been copied. Persisted so photos still downloading when the
     /// app was suspended keep arriving on later launches; never set on a
@@ -98,8 +101,44 @@ final class PeakSetBackupService {
         }
     }
 
+    /// Opens the iCloud container early so a new phone starts learning what is
+    /// in it before the athlete reaches "Restore from a backup".
+    func warmUp() {
+        queue.async { _ = self.iCloudDocuments() }
+    }
+
     func list(completion: @escaping ([BackupFile]) -> Void) {
         queue.async {
+            var files = self.backupFiles()
+            // The first time a new phone opens the container, iCloud has not
+            // yet told it which files exist, so the folder reads as empty and
+            // the restore screen said "No backups found" with backups waiting.
+            // Give it a few seconds, once per launch.
+            if !self.waitedForICloudListing,
+               let directory = self.backupsDirectory(for: .iCloud),
+               !files.contains(where: { $0.location == .iCloud }) {
+                self.waitedForICloudListing = true
+                try? self.fileManager.startDownloadingUbiquitousItem(at: directory)
+                let deadline = Date().addingTimeInterval(self.listingTimeout)
+                while Date() < deadline {
+                    Thread.sleep(forTimeInterval: 1)
+                    guard self.backupFiles().contains(where: { $0.location == .iCloud }) else { continue }
+                    // Names arrive a few at a time; let the rest land.
+                    Thread.sleep(forTimeInterval: 1.5)
+                    break
+                }
+                files = self.backupFiles()
+            }
+            completion(files.sorted { $0.date > $1.date })
+            // Photos still downloading when a restore ran are copied as they land.
+            if self.photoRestorePending {
+                self.photoQueue.async { self.restorePhotosFromICloud() }
+            }
+        }
+    }
+
+    /// Only called on `queue`.
+    private func backupFiles() -> [BackupFile] {
             var files: [BackupFile] = []
             for location in [Location.iCloud, .device] {
                 guard let directory = self.backupsDirectory(for: location),
@@ -116,12 +155,7 @@ final class PeakSetBackupService {
                     files.append(BackupFile(name: name, date: values?.contentModificationDate ?? .distantPast, bytes: values?.fileSize ?? 0, location: location))
                 }
             }
-            completion(files.sorted { $0.date > $1.date })
-            // Photos still downloading when a restore ran are copied as they land.
-            if self.photoRestorePending {
-                self.photoQueue.async { self.restorePhotosFromICloud() }
-            }
-        }
+            return files
     }
 
     func read(name: String, location: Location, completion: @escaping (Result<(String, Date), Error>) -> Void) {
@@ -229,7 +263,21 @@ final class PeakSetBackupService {
             let lhs = stamp($0), rhs = stamp($1)
             return lhs != rhs ? lhs > rhs : modified($0) > modified($1)
         }
-        for url in sorted.dropFirst(keepCount) {
+        // The limit is per athlete ("…-backup-2026-10-07-1a2b3c4d.json"): a
+        // second profile on the same iCloud account (a fresh start on a new
+        // phone) must not push the first one's history out.
+        let owner: (URL) -> String = { url in
+            let name = Self.realName(of: url) ?? url.lastPathComponent
+            guard let range = name.range(of: #"-backup-\d{4}-\d{2}-\d{2}-[A-Za-z0-9_-]+\.json$"#, options: .regularExpression) else { return "" }
+            return String(name[range].dropFirst("-backup-0000-00-00-".count))
+        }
+        var kept: [String: Int] = [:]
+        let expired = sorted.filter { url in
+            let count = kept[owner(url), default: 0] + 1
+            kept[owner(url)] = count
+            return count > keepCount
+        }
+        for url in expired {
             guard let name = Self.realName(of: url) else { continue }
             // Remove the backup whether it is local, offloaded, or both.
             try? fileManager.removeItem(at: directory.appendingPathComponent(name))

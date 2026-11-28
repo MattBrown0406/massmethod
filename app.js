@@ -2057,6 +2057,10 @@ function exerciseHistoryData(exerciseId) {
   const exercise = exerciseLibrary.find((item) => item.id === exerciseId);
   if (!exercise) return null;
 
+  // An exercise only ever done at bodyweight (push-ups logged with no added
+  // weight) is tracked in reps, like abs work.
+  const ownSets = state.workoutLogs.flatMap((log) => workoutLogSets(log).filter((set) => loggedExerciseId(set) === exerciseId));
+  const repsBased = isRepsOnlyExercise(exercise) || (ownSets.length > 0 && ownSets.every((set) => !(Number(set.weight) > 0)));
   const sessions = state.workoutLogs.map((log) => {
     const sets = workoutLogSets(log)
       .filter((set) => loggedExerciseId(set) === exerciseId)
@@ -2065,7 +2069,7 @@ function exerciseHistoryData(exerciseId) {
         const rawReps = Number(set.reps);
         const weight = Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : null;
         const reps = Number.isFinite(rawReps) && rawReps > 0 ? rawReps : null;
-        const repsOnly = Boolean(set.repsOnly) || exercise.muscle === "abs";
+        const repsOnly = Boolean(set.repsOnly) || repsBased;
         // Reps-only (abs) work tracks total reps instead of load x reps.
         const volume = repsOnly ? reps || 0 : weight !== null && reps !== null ? weight * reps : 0;
         const estimatedOneRepMax = weight !== null && reps !== null ? estimateOneRepMax(weight, reps) : 0;
@@ -2103,6 +2107,7 @@ function exerciseHistoryData(exerciseId) {
   }));
   return {
     exercise,
+    repsBased,
     sessionCount: sessions.length,
     setCount: sets.length,
     totalVolume: sets.reduce((sum, set) => sum + set.volume, 0),
@@ -2145,7 +2150,7 @@ function exerciseVolumeSparkline(entries, exerciseName, unitLabel = weightUnit()
 
 function historySetSummary(set) {
   if (set.repsOnly) return `${set.dropSet ? "Drop · " : ""}${set.reps === null ? "--" : Number(set.reps.toFixed(1)).toLocaleString()} reps`;
-  const weight = set.weight === null ? "--" : `${Number(set.weight.toFixed(1)).toLocaleString()} ${weightUnit()}`;
+  const weight = set.weight === null ? "Bodyweight" : `${Number(set.weight.toFixed(1)).toLocaleString()} ${weightUnit()}`;
   const reps = set.reps === null ? "-- reps" : `${Number(set.reps.toFixed(1)).toLocaleString()} reps`;
   return `${set.dropSet ? "Drop · " : ""}${weight} × ${reps}`;
 }
@@ -2186,7 +2191,7 @@ function renderExerciseHistory() {
         <div><p class="eyebrow">Volume trend</p><h2>${escapeHtml(history.exercise.name)}</h2></div>
         <span class="badge blue">Last ${plural(history.sessionVolumes.length || 0, "session")}</span>
       </div>
-      ${exerciseVolumeSparkline(history.sessionVolumes, history.exercise.name, isRepsOnlyExercise(history.exercise) ? "reps" : weightUnit())}
+      ${exerciseVolumeSparkline(history.sessionVolumes, history.exercise.name, history.repsBased ? "reps" : weightUnit())}
       <div class="history-trend-labels">
         <span>${history.sessionVolumes.length ? formatShortDate(history.sessionVolumes[0].date) : "First session"}</span>
         <span>${history.sessionVolumes.length ? formatShortDate(history.sessionVolumes.at(-1).date) : "Latest session"}</span>
@@ -2196,9 +2201,9 @@ function renderExerciseHistory() {
       <div class="card-head"><div><p class="eyebrow">Personal records</p><h2>Best performances</h2></div></div>
       <div class="grid two history-records">
         <article class="log-card card"><strong>Estimated 1RM</strong><p class="history-record-value">${historyMetric(history.estimatedOneRepMax, ` ${weightUnit()}`)}</p><p class="muted">${history.bestSet ? `${historyMetric(history.bestSet.weight, ` ${weightUnit()}`)} × ${historyMetric(history.bestSet.reps, " reps")} · ${formatShortDate(history.bestSet.date)}` : "No weighted sets yet."}</p></article>
-        <article class="log-card card"><strong>Best session volume</strong><p class="history-record-value">${isRepsOnlyExercise(history.exercise) ? plural(Math.round(history.bestSessionVolume), "rep") : historyMetric(history.bestSessionVolume, ` ${weightUnit()}`)}</p><p class="muted">Total work for this exercise in one saved workout.</p></article>
+        <article class="log-card card"><strong>Best session volume</strong><p class="history-record-value">${history.repsBased ? plural(Math.round(history.bestSessionVolume), "rep") : historyMetric(history.bestSessionVolume, ` ${weightUnit()}`)}</p><p class="muted">Total work for this exercise in one saved workout.</p></article>
         <article class="log-card card"><strong>Highest reps</strong><p class="history-record-value">${historyMetric(history.bestReps)}</p><p class="muted">Highest recorded reps in one set.</p></article>
-        <article class="log-card card"><strong>Total volume</strong><p class="history-record-value">${isRepsOnlyExercise(history.exercise) ? plural(Math.round(history.totalVolume), "rep") : historyMetric(history.totalVolume, ` ${weightUnit()}`)}</p><p class="muted">Across all saved ${escapeHtml(history.exercise.name)} sets.</p></article>
+        <article class="log-card card"><strong>Total volume</strong><p class="history-record-value">${history.repsBased ? plural(Math.round(history.totalVolume), "rep") : historyMetric(history.totalVolume, ` ${weightUnit()}`)}</p><p class="muted">Across all saved ${escapeHtml(history.exercise.name)} sets.</p></article>
       </div>
     </section>
     <section class="card pad history-panel">
@@ -2207,7 +2212,7 @@ function renderExerciseHistory() {
         ${history.recentSessions.map((session) => `
           <article class="log-card card history-session">
             <div class="card-head"><strong>${escapeHtml(session.title)}</strong><span class="badge">${formatShortDate(session.date)}</span></div>
-            <p class="muted">${plural(session.sets.length, "set")} · ${isRepsOnlyExercise(history.exercise) ? plural(Math.round(session.volume), "rep") : `${Math.round(session.volume).toLocaleString()} ${weightUnit()} volume`}</p>
+            <p class="muted">${plural(session.sets.length, "set")} · ${history.repsBased ? plural(Math.round(session.volume), "rep") : `${Math.round(session.volume).toLocaleString()} ${weightUnit()} volume`}</p>
             <div class="history-set-list">${session.sets.map((set) => `<span class="history-set">${escapeHtml(historySetSummary(set))}</span>`).join("")}</div>
           </article>
         `).join("") || '<div class="empty"><p class="muted">No saved sets for this exercise yet. Complete a workout and they will appear here.</p></div>'}
@@ -2680,7 +2685,7 @@ function measurementPartKey(key) {
   return family ? family.find((member) => measurementSeries(member).length >= 2) || null : key;
 }
 
-function measurementPartChanges(keys, compareTo) {
+function measurementPartChanges(keys, compareTo, latestSince = null) {
   const seen = new Set();
   return keys.flatMap((key) => {
     const familyName = Object.keys(MEASUREMENT_PART_FAMILIES).find((name) => MEASUREMENT_PART_FAMILIES[name].includes(key));
@@ -2689,6 +2694,9 @@ function measurementPartChanges(keys, compareTo) {
     const seriesKey = familyName ? measurementPartKey(familyName) : key;
     const series = seriesKey ? measurementSeries(seriesKey) : [];
     if (series.length < 2) return [];
+    // "Since last check-in" needs a current reading: a gain taped months ago
+    // is not this check-in's progress.
+    if (latestSince !== null && !(Date.parse(series[series.length - 1].date) >= latestSince)) return [];
     seen.add(part);
     const metric = measurementMetrics.find((item) => item.key === seriesKey);
     const label = familyName ? (familyName === "arm" ? "Arms" : "Thighs") : metric?.label || seriesKey;
@@ -2735,7 +2743,7 @@ function physiqueMeasurementProgressStatus() {
     };
   }
 
-  const changes = measurementPartChanges(measurementMetrics.map((metric) => metric.key), "previous");
+  const changes = measurementPartChanges(measurementMetrics.map((metric) => metric.key), "previous", Date.now() - 35 * 86400000);
 
   if (!changes.length) {
     return {
@@ -3110,7 +3118,7 @@ function renderBuilder() {
         <div class="grid two" style="margin-top: 12px;">
           <div class="field">
             <label for="customSets">Sets</label>
-            <input id="customSets" type="number" inputmode="decimal" value="3" min="1" max="10" />
+            <input id="customSets" type="number" inputmode="decimal" value="3" min="1" max="12" />
           </div>
           <div class="field">
             <label for="customReps">Reps</label>
@@ -3164,7 +3172,7 @@ var builderDraft = Array.isArray(state.builderDraft)
 
 function addBuilderExercise() {
   const id = document.getElementById("customExercise").value;
-  const sets = Math.max(1, Math.min(10, Math.trunc(Number(document.getElementById("customSets").value) || 3)));
+  const sets = Math.max(1, Math.min(12, Math.trunc(Number(document.getElementById("customSets").value) || 3)));
   const reps = document.getElementById("customReps").value.trim() || "8-12";
   const rest = clampRestSeconds(document.getElementById("customRest").value);
   const dropSets = Math.max(0, Math.min(4, Math.trunc(Number(document.getElementById("customDropSets").value) || 0)));
@@ -3335,7 +3343,7 @@ function addExerciseToActiveWorkout() {
     toast(`${exercise.name} is not available for a Road Gym workout.`);
     return false;
   }
-  const sets = Math.max(1, Math.min(10, Math.trunc(Number(document.getElementById("activeExerciseSets")?.value) || 3)));
+  const sets = Math.max(1, Math.min(12, Math.trunc(Number(document.getElementById("activeExerciseSets")?.value) || 3)));
   const reps = document.getElementById("activeExerciseReps")?.value.trim() || "8-12";
   const rest = clampRestSeconds(document.getElementById("activeExerciseRest")?.value);
   const dropSets = Math.max(0, Math.min(4, Math.trunc(Number(document.getElementById("activeExerciseDropSets")?.value) || 0)));
@@ -3354,6 +3362,15 @@ function addExerciseToActiveWorkout() {
   return true;
 }
 
+// "exercise-set" of the set that started the running rest; follows its
+// exercise when the list is reordered.
+function remapLastSetKey(mapIndex) {
+  const match = /^(\d+)-(\d+)$/.exec(String(state.activeWorkout?.lastSetKey ?? ""));
+  if (!match) return;
+  const next = mapIndex(Number(match[1]));
+  state.activeWorkout.lastSetKey = next === null ? null : `${next}-${match[2]}`;
+}
+
 function moveActiveWorkoutExercise(index, direction) {
   const exercises = state.activeWorkout?.exercises;
   const target = index + direction;
@@ -3364,6 +3381,7 @@ function moveActiveWorkoutExercise(index, direction) {
   const anchor = state.activeWorkout.lastExerciseIndex;
   if (anchor === index) state.activeWorkout.lastExerciseIndex = target;
   else if (anchor === target) state.activeWorkout.lastExerciseIndex = index;
+  remapLastSetKey((exIndex) => (exIndex === index ? target : exIndex === target ? index : exIndex));
   saveState();
   render();
   return true;
@@ -3392,6 +3410,7 @@ function removeActiveWorkoutExercise(index) {
   const anchor = state.activeWorkout.lastExerciseIndex;
   if (anchor === index) state.activeWorkout.lastExerciseIndex = null;
   else if (Number.isInteger(anchor) && anchor > index) state.activeWorkout.lastExerciseIndex = anchor - 1;
+  remapLastSetKey((exIndex) => (exIndex === index ? null : exIndex > index ? exIndex - 1 : exIndex));
   saveState();
   render();
   toast(`${exercise.name} removed.`);
@@ -3486,12 +3505,30 @@ function adjustRest(seconds) {
     startTimer(Math.max(1, Math.min(600, timer.left + seconds)), Boolean(timer.fullscreen), timer.exerciseIndex ?? null, false);
     return;
   }
-  const next = Math.max(15, Math.min(300, timer.seconds + seconds));
-  {
-    state.timer.seconds = next;
-    saveState();
-    render();
-  }
+  // No rest running: the buttons set the rest that follows the next set
+  // (they used to change a number nothing read).
+  // The "Rest complete" screen shows 0:00 for the rest that just ended; the
+  // buttons there change nothing.
+  if (timer.fullscreen) return;
+  const upcoming = upcomingRestExercise();
+  if (upcoming) upcoming.rest = Math.max(15, Math.min(300, (Number(upcoming.rest) || DEFAULT_REST_SECONDS) + seconds));
+  else state.timer.seconds = Math.max(15, Math.min(300, timer.seconds + seconds));
+  saveState();
+  render();
+}
+
+// The exercise whose rest comes next in a live workout: where the athlete
+// last logged a set if it still has open sets, else the first open exercise.
+function upcomingRestExercise() {
+  const exercises = state.activeWorkout?.exercises;
+  if (!Array.isArray(exercises)) return null;
+  const open = (exercise) => Array.isArray(exercise?.sets) && exercise.sets.some((set) => !set.done);
+  const last = exercises[state.activeWorkout.lastExerciseIndex];
+  const next = open(last) ? last : exercises.find(open) || null;
+  if (!next?.group) return next;
+  // In a superset the rest follows the exercise that finishes the round:
+  // the last one in the group with sets still open.
+  return exercises.filter((exercise) => exercise.group === next.group && open(exercise)).pop() || next;
 }
 
 function startTimer(seconds = state.timer.seconds, fullscreen = false, exerciseIndex = state.timer.exerciseIndex ?? null, persistRest = true) {
@@ -3536,7 +3573,8 @@ function stopTimer() {
 
 function closeRestOverlay() {
   state.timer.fullscreen = false;
-  state.timer.exerciseIndex = null;
+  // A rest still counting keeps its exercise, so undoing that set cancels it.
+  if (!state.timer.running) state.timer.exerciseIndex = null;
   saveState();
   render();
 }
@@ -3596,7 +3634,7 @@ function updateTimerDom() {
 function timerDisplaySeconds() {
   if (state.timer.running) return state.timer.left;
   if (state.timer.fullscreen && state.timer.left === 0) return 0;
-  return state.timer.seconds;
+  return Number(upcomingRestExercise()?.rest) || state.timer.seconds;
 }
 
 function timerStatusText() {
@@ -3736,7 +3774,7 @@ function renderSession() {
         </div>
         <div class="field">
           <label for="activeExerciseSets">Sets</label>
-          <input id="activeExerciseSets" type="number" inputmode="decimal" value="3" min="1" max="10" />
+          <input id="activeExerciseSets" type="number" inputmode="decimal" value="3" min="1" max="12" />
         </div>
         <div class="field">
           <label for="activeExerciseReps">Reps</label>

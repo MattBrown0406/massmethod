@@ -261,6 +261,8 @@ function applyWatchCommand(command) {
     const doneAt = Number(command.completedAt);
     if (state.activeWorkout?.exercises?.[exIndex]?.sets?.[setIndex]?.done && Number.isFinite(doneAt) && doneAt <= Date.now()) {
       state.activeWorkout.lastSetAt = Math.max(lastSetBefore, doneAt);
+      // The workout's first set may be one that arrived late from the watch.
+      state.activeWorkout.firstSetAt = Math.min(Number(state.activeWorkout.firstSetAt) || doneAt, doneAt);
       saveState();
     }
     const startedNewRest = state.timer !== timerObjectBefore && state.timer.running && state.timer.exerciseIndex === exIndex;

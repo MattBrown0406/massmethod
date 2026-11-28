@@ -60,7 +60,7 @@ function toolkitMigrateState() {
   if (!Array.isArray(state.equipmentProfiles) || state.equipmentProfiles.length === 0) {
     state.equipmentProfiles = [
       { id: "all-equipment", name: "Commercial Gym", equipment: [] },
-      { id: "road-gym", name: "Road Gym", equipment: ["Dumbbells", "Cable", "Bench", "Bodyweight", "Bands"] }
+      { id: "road-gym", name: "Road Gym", equipment: ["Dumbbells", "Cable", "Bench", "Bodyweight", "Bands"], maxDumbbell: 50, maxDumbbellUnit: "lb" }
     ];
   }
   // Ids are interpolated into inline handlers; repair any a crafted backup could abuse.

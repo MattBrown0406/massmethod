@@ -197,8 +197,19 @@ final class PeakSetWatchBridge: NSObject, WCSessionDelegate {
                 // countdown should outlive it.
                 let done = (command["completedSets"] as? NSNumber)?.intValue ?? 0
                 let total = (command["totalSets"] as? NSNumber)?.intValue ?? 0
-                if total > 0 && done >= total {
-                    PeakSetTimerService.shared.cancel()
+                let finished = total > 0 && done >= total
+                if finished { PeakSetTimerService.shared.cancel() }
+                // No rest follows (a superset's first half or the last set),
+                // but the Lock Screen still shows the next set and the count.
+                if let exerciseName = command["exerciseName"] as? String, command["completedSets"] != nil {
+                    PeakSetLiveActivityManager.shared.update(
+                        exerciseName: exerciseName,
+                        nextSetLabel: command["nextSetLabel"] as? String ?? "",
+                        completedSets: done,
+                        totalSets: total,
+                        endRest: finished
+                    )
+                } else if finished {
                     PeakSetLiveActivityManager.shared.settle()
                 }
                 return

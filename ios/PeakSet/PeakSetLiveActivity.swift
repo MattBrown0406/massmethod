@@ -92,6 +92,32 @@ final class PeakSetLiveActivityManager {
         }
     }
 
+    /// A set logged on the watch with no rest after it (a superset's first
+    /// half, or the workout's last set): the Lock Screen still names the
+    /// previous exercise and count unless they are updated here. A countdown
+    /// still running is left alone unless `endRest` is set.
+    nonisolated func update(exerciseName: String, nextSetLabel: String, completedSets: Int, totalSets: Int, endRest: Bool) {
+        Task { @MainActor in
+            self.enqueue {
+                let now = Date()
+                for activity in Activity<RestTimerAttributes>.activities {
+                    var state = activity.content.state
+                    state.exerciseName = exerciseName
+                    state.nextSetLabel = nextSetLabel
+                    state.completedSets = completedSets
+                    if totalSets > 0 { state.totalSets = totalSets }
+                    if endRest || state.endsAt <= now {
+                        state.startedAt = now
+                        state.endsAt = now
+                        await activity.update(ActivityContent(state: state, staleDate: nil))
+                    } else {
+                        await activity.update(ActivityContent(state: state, staleDate: state.endsAt))
+                    }
+                }
+            }
+        }
+    }
+
     nonisolated func end() {
         Task { @MainActor in self.enqueue { await self.endAll() } }
     }

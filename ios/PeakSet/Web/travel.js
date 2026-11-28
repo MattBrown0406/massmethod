@@ -87,7 +87,9 @@ function isCappedDumbbellExercise(exerciseOrId, profile = activeEquipmentProfile
   const library = exerciseById(typeof exerciseOrId === "string" ? exerciseOrId : exerciseOrId?.id);
   const equipment = String(library?.equipment || "");
   if (!/dumbbell/i.test(equipment) || travelDumbbellCap(profile) === null) return false;
-  return !(profile.equipment || []).includes("Barbell") || /(^|,\s*)dumbbells?\b/i.test(equipment);
+  // A profile with no equipment list is the full gym, which has a barbell.
+  const hasBarbell = !profile.equipment?.length || profile.equipment.includes("Barbell");
+  return !hasBarbell || /(^|,\s*)dumbbells?\b/i.test(equipment);
 }
 
 function setDumbbellCap(profileId, value) {
@@ -253,7 +255,9 @@ function bestTravelPlan(profile = activeEquipmentProfile()) {
     if (log.title) lastByTitle[log.title] = Math.max(lastByTitle[log.title] ?? -Infinity, time);
     workoutLogSets(log).forEach((set) => {
       const muscle = byId.get(loggedExerciseId(set))?.muscle;
-      if (muscle) lastByMuscle[muscle] = Math.max(lastByMuscle[muscle] ?? -Infinity, time);
+      // Ab finishers ride along with every workout; counting them made every
+      // plan look as stale as the last session.
+      if (muscle && muscle !== "abs") lastByMuscle[muscle] = Math.max(lastByMuscle[muscle] ?? -Infinity, time);
     });
   });
   // A plan's freshness is its most recently trained muscle (lower is fresher).
@@ -352,6 +356,7 @@ function endTrip(automatic = false) {
   }
   state.trip = { active: false };
   state.todayPlanId = null;
+  state.todayWorkoutPick = "recommended";
   saveState();
   const profile = activeEquipmentProfile();
   toast(`Welcome back. ${profile?.name || "Your"} workouts are back${shifted ? `, and your block picks up where you left off (${shifted} week${shifted === 1 ? "" : "s"} later)` : ""}.`);
@@ -414,6 +419,7 @@ function changeTripProfile(profileId) {
   state.trip.profileId = profile.id;
   state.activeEquipmentProfileId = profile.id;
   state.todayPlanId = null;
+  state.todayWorkoutPick = "recommended";
   saveState();
   render();
   toast(`Workouts now fit ${profile.name}.`);
@@ -428,7 +434,7 @@ function renderTripCard() {
     const cap = travelDumbbellCap(profile);
     return `<section class="card pad trip-card" style="margin-top:12px">
       <div class="card-head"><div><p class="eyebrow">Trip mode</p><h2>${escapeHtml(profile?.name || "Travel")}</h2></div><span class="badge green">Back ${escapeHtml(formatShortDate(trip.until))}</span></div>
-      <p class="muted">Today's workout fits this equipment, and exercises you can't do here are swapped when you start.${cap !== null ? ` Dumbbells top out at ${formatWeight(cap, 1)} ${unit}.` : ""}${trip.pauseBlock ? " Your training block is paused while you're away." : ""}</p>
+      <p class="muted">Today's workout fits this equipment, and exercises you can't do here are swapped when you start.${cap !== null ? ` Dumbbells top out at ${formatWeight(cap, 1)} ${unit}.` : ""}${tripPausesBlock(state.trainingBlock) ? " Your training block is paused while you're away." : ""}</p>
       <div class="field" style="margin-top:10px"><label for="tripTrainingAt">Training at</label><select id="tripTrainingAt" onchange="changeTripProfile(this.value)">${tripProfileOptions(profile?.id)}</select></div>
       ${renderGymFinder()}
       <div class="actions"><button class="secondary-btn" onclick="endTripNow()">I'm Back</button></div>

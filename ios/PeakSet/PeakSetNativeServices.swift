@@ -361,6 +361,23 @@ final class PeakSetHealthKitService {
             completion(.failure(ServiceError.invalidPayload))
             return
         }
+        // A restored backup carries "send workouts to Apple Health" to a phone
+        // that was never asked. Ask now (Finish Workout is in the foreground)
+        // instead of failing every save without a word.
+        if store.authorizationStatus(for: HKObjectType.workoutType()) == .notDetermined {
+            requestAuthorization { [weak self] _ in
+                guard let self, self.store.authorizationStatus(for: HKObjectType.workoutType()) == .sharingAuthorized else {
+                    completion(.failure(ServiceError.authorizationDeclined))
+                    return
+                }
+                self.writeWorkout(id: id, title: title, start: start, end: end, completion: completion)
+            }
+            return
+        }
+        writeWorkout(id: id, title: title, start: start, end: end, completion: completion)
+    }
+
+    private func writeWorkout(id: String, title: String, start: Date, end: Date, completion: @escaping (Result<String, Error>) -> Void) {
         let configuration = HKWorkoutConfiguration()
         configuration.activityType = .traditionalStrengthTraining
         configuration.locationType = .indoor

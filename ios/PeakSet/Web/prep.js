@@ -500,6 +500,12 @@ function pausePosingRoutine() {
   render();
 }
 
+// The page stops running while the phone is locked, so a running routine
+// pauses there instead of counting the locked time as practice.
+document.addEventListener?.("visibilitychange", () => {
+  if (document.hidden && posingSession?.startedAt) pausePosingRoutine();
+});
+
 function logPosingMinutes(minutes, note) {
   if (!(minutes > 0)) return false;
   // Same shape savePrepLog writes, so lists, reports and coach check-ins read it.
@@ -573,8 +579,12 @@ function prepFix(value) {
 
 function barKind(equipment) {
   const text = String(equipment || "");
-  if (/smith/i.test(text)) return "smith";
-  if (/barbell/i.test(text)) return "barbell";
+  // A gym without the bar ("Barbell or dumbbell" in a dumbbell-only hotel)
+  // gets plain warm-up weights, not plate math for a bar that isn't there.
+  const owned = typeof activeEquipmentProfile === "function" ? activeEquipmentProfile()?.equipment : null;
+  const has = (name) => !owned?.length || owned.includes(name);
+  if (/smith/i.test(text)) return has("Smith") ? "smith" : "";
+  if (/barbell/i.test(text)) return has("Barbell") ? "barbell" : "";
   return "";
 }
 
@@ -660,7 +670,8 @@ const loadHelperWeights = new Map();
 const openLoadHelpers = new Set();
 
 function loadHelperKey(exercise, exIndex) {
-  return `${exIndex}:${exercise?.id || ""}`;
+  // Per workout, so last session's typed weight doesn't follow the exercise.
+  return `${state.activeWorkout?.id || ""}:${exIndex}:${exercise?.id || ""}`;
 }
 
 // The first working set's weight, else the last session's first working set.

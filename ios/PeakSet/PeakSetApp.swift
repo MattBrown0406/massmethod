@@ -20,6 +20,7 @@ final class PeakSetAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         // Activate early so watch commands queued while the phone was locked
         // are received even before the web app has loaded.
         PeakSetWatchBridge.shared.activate()
+        PeakSetBackupService.shared.warmUp()
         return true
     }
 

@@ -2253,3 +2253,72 @@ console.log("Audit round 8 checks passed.");
   console.log("Trip week-shift checks passed.");
 }
 
+
+// Nov 28 audit fixes: travel rotation, dumbbell caps at a full gym, paused
+// deload targets, weak-point targets, bar math without a bar, posing timer.
+{
+  const day = (offset) => new Date(Date.now() - offset * 86400000).toISOString();
+  const au = makeContext({
+    profile: { bodyweight: 200 },
+    workoutLogs: [
+      { id: "l1", date: day(1), title: "Legs", sets: [{ exerciseId: "goblet-squat", weight: "50", reps: "12" }, { exerciseId: "bench-leg-raise", weight: "0", reps: "15" }] },
+      { id: "l2", date: day(2), title: "Chest", sets: [{ exerciseId: "flat-db-press", weight: "50", reps: "12" }, { exerciseId: "bench-leg-raise", weight: "0", reps: "15" }] }
+    ]
+  });
+  const run = (code) => vm.runInContext(code, au.context);
+  run("selectEquipmentProfile('hotel-dumbbells')");
+  const picked = run("JSON.stringify(bestTravelPlan().exercises.map((row) => exerciseById(row[0]).muscle))");
+  assert.ok(!JSON.parse(picked).some((muscle) => muscle === "legs" || muscle === "chest"), `ab finishers don't make every travel plan look equally stale (picked ${run("bestTravelPlan().id")})`);
+
+  // The full gym has a barbell, so "Barbell or dumbbell" lifts aren't capped there.
+  run("selectEquipmentProfile('all-equipment'); setDumbbellCap('all-equipment', '100')");
+  const barbellFirst = run("exerciseLibrary.find((item) => /^barbell or dumbbell/i.test(item.equipment))?.id");
+  assert.ok(barbellFirst, "the library has a barbell-or-dumbbell lift");
+  assert.equal(run(`isCappedDumbbellExercise('${barbellFirst}')`), false, "a full gym's dumbbell limit leaves barbell-first lifts alone");
+  assert.equal(run("isCappedDumbbellExercise('flat-db-press')"), true, "dumbbell lifts are still capped at a full gym with a limit");
+  run("selectEquipmentProfile('hotel-dumbbells')");
+  assert.equal(run(`isCappedDumbbellExercise('${barbellFirst}')`), true, "without a barbell the same lift is dumbbell work and is capped");
+
+  // Warm-up helper: no bar math in a gym without the bar.
+  assert.equal(run("barKind('Barbell or dumbbell, bench')"), "", "a dumbbell-only gym gets no barbell plate math");
+  run("selectEquipmentProfile('all-equipment')");
+  assert.equal(run("barKind('Barbell or dumbbell, bench')"), "barbell", "a full gym keeps the barbell plate math");
+  assert.equal(run("barKind('Smith machine')"), "smith", "a full gym keeps the Smith bar");
+  run("startWorkout('room-full'); window.__k1 = loadHelperKey(state.activeWorkout.exercises[0], 0)");
+  assert.ok(run("window.__k1.startsWith(state.activeWorkout.id)"), "typed warm-up weights belong to one workout");
+
+  // Volume targets never extrapolate past the last build week or above the maximum.
+  const chest = run("JSON.stringify(MUSCLE_GROUPS.find((g) => g.key === 'chest'))");
+  const { high, max } = JSON.parse(chest);
+  run("state.trainingBlock = { id: 'b', name: 'B', startDate: dateKey(addDays(startOfWeek(new Date()), -28)), accumulationWeeks: 4, deload: true, focus: [] }");
+  assert.equal(run("groupWeeklyTarget(MUSCLE_GROUPS.find((g) => g.key === 'chest'), { status: 'active', weekIndex: 4, deload: false }).high"), high, "a paused deload week trains at the last build week's target");
+  run("state.trainingBlock.focus = ['chest']");
+  const focused = run("JSON.stringify(groupWeeklyTarget(MUSCLE_GROUPS.find((g) => g.key === 'chest'), { status: 'active', weekIndex: 3, deload: false }))");
+  assert.ok(JSON.parse(focused).high <= max, "a weak-point target stays within the recoverable maximum");
+  assert.equal(run(`volumeStatus(${JSON.parse(focused).high}, MUSCLE_GROUPS.find((g) => g.key === 'chest'), ${focused}).key`), "on", "reaching a weak-point target reads On target");
+
+  // Ending or moving a trip clears a home-gym pick; the pause line follows the block.
+  run("state.trip = { active: true, startedOn: dateKey(new Date()), until: dateKey(addDays(new Date(), 6)), profileId: 'hotel-dumbbells', previousProfileId: 'all-equipment', pauseBlock: true, blockId: 'b', blockStartDate: state.trainingBlock.startDate }; state.activeEquipmentProfileId = 'hotel-dumbbells'; state.activeWorkout = null");
+  assert.match(run("renderTripCard()"), /training block is paused/, "a paused trip says the block is paused");
+  run("state.trainingBlock = { ...state.trainingBlock, id: 'new-block' }");
+  assert.doesNotMatch(run("renderTripCard()"), /training block is paused/, "a block started during the trip isn't called paused");
+  run("state.todayWorkoutPick = 'chest-road-db'; changeTripProfile('hotel-room')");
+  assert.equal(run("state.todayWorkoutPick"), "recommended", "changing gyms mid-trip clears the earlier pick");
+  run("state.todayWorkoutPick = 'room-full'; endTrip(false)");
+  assert.equal(run("state.todayWorkoutPick"), "recommended", "coming home clears the trip's pick");
+
+  // A new install's Road Gym carries the 50 lb limit the travel copy promises.
+  const fresh = makeContext();
+  assert.equal(vm.runInContext("state.equipmentProfiles.find((p) => p.id === 'road-gym').maxDumbbell", fresh.context), 50, "a new install's Road Gym has its dumbbell limit");
+
+  // A locked phone pauses posing practice instead of logging locked time.
+  assert.match(read("prep.js"), /visibilitychange[\s\S]{0,120}document\.hidden && posingSession\?\.startedAt\) pausePosingRoutine\(\)/, "posing practice pauses when the page is hidden");
+
+  // Native: backups on a new phone, per-athlete pruning, Health permission, Lock Screen details.
+  const backupSwift = read("ios/PeakSet/PeakSetBackupService.swift");
+  assert.match(backupSwift, /waitedForICloudListing[\s\S]*startDownloadingUbiquitousItem/, "the first backup listing waits for iCloud to report its files");
+  assert.match(backupSwift, /kept\[owner\(url\)/, "old backups are pruned per athlete");
+  assert.match(read("ios/PeakSet/PeakSetNativeServices.swift"), /authorizationStatus\(for: HKObjectType\.workoutType\(\)\) == \.notDetermined[\s\S]*requestAuthorization/, "saving a workout asks for Health permission when it was never asked");
+  assert.match(read("ios/PeakSet/PeakSetWatchBridge.swift"), /PeakSetLiveActivityManager\.shared\.update\(/, "a watch set with no rest still updates the Lock Screen");
+  console.log("Nov 28 audit fix checks passed.");
+}

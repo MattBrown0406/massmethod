@@ -205,12 +205,18 @@ function groupWeeklyTarget(group, info = blockWeekInfo(), block = state.training
       low = high = Math.round(high * 0.5);
     } else {
       const span = Math.max(1, block.accumulationWeeks - 1);
-      const target = low + ((high - low) * info.weekIndex) / span;
+      // A trip can pause the block on its deload week with the deload lifted;
+      // that week trains at the last build week's target, never past it.
+      const week = Math.min(info.weekIndex, Math.max(0, block.accumulationWeeks - 1));
+      const target = low + ((high - low) * week) / span;
       low = high = Math.round(target);
     }
   }
   const bonus = block?.focus?.includes(group.key) && !info?.deload ? WEAK_POINT_BONUS_SETS : 0;
-  return { low: Math.round(low) + bonus, high: Math.round(high) + bonus };
+  // The weak-point bonus never asks for more than the recoverable maximum
+  // (it read "Above recoverable" the moment the target was reached).
+  const cap = (value) => (Number.isFinite(group.max) ? Math.min(group.max, value) : value);
+  return { low: cap(Math.round(low) + bonus), high: cap(Math.round(high) + bonus) };
 }
 
 function volumeStatus(value, group, target) {

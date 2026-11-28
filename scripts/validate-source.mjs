@@ -291,7 +291,7 @@ Object.assign(live.elements.get("activeExerciseSets"), { value: "99" });
 Object.assign(live.elements.get("activeExerciseDropSets"), { value: "-2" });
 assert.equal(vm.runInContext("addExerciseToActiveWorkout()", live.context), true, "opposite out-of-range counts must normalize safely");
 const maximumAddition = JSON.parse(vm.runInContext("JSON.stringify({ targetSets: state.activeWorkout.exercises.at(-1).targetSets, targetDropSets: state.activeWorkout.exercises.at(-1).targetDropSets, rowCount: state.activeWorkout.exercises.at(-1).sets.length })", live.context));
-assert.deepEqual(maximumAddition, { targetSets: 10, targetDropSets: 0, rowCount: 10 }, "high/negative counts must clamp to supported bounds");
+assert.deepEqual(maximumAddition, { targetSets: 12, targetDropSets: 0, rowCount: 12 }, "high/negative counts must clamp to supported bounds");
 
 const travel = makeContext();
 vm.runInContext("startWorkout('road-gym-full')", travel.context);
@@ -2320,5 +2320,47 @@ console.log("Audit round 8 checks passed.");
   assert.match(backupSwift, /kept\[owner\(url\)/, "old backups are pruned per athlete");
   assert.match(read("ios/PeakSet/PeakSetNativeServices.swift"), /authorizationStatus\(for: HKObjectType\.workoutType\(\)\) == \.notDetermined[\s\S]*requestAuthorization/, "saving a workout asks for Health permission when it was never asked");
   assert.match(read("ios/PeakSet/PeakSetWatchBridge.swift"), /PeakSetLiveActivityManager\.shared\.update\(/, "a watch set with no rest still updates the Lock Screen");
+
+  // Round 2: workout length in Health, idle rest buttons, stale measurement
+  // progress, progression wording, undo after Return to Workout, history.
+  const iso = (daysAgo) => new Date(Date.now() - daysAgo * 86400000).toISOString();
+  const r2 = makeContext({
+    profile: { bodyweight: 200 },
+    measurements: [
+      { id: "m1", date: iso(160), chest: 44, waist: 34 },
+      { id: "m2", date: iso(150), chest: 44.5, waist: 34 },
+      { id: "m3", date: iso(8), waist: 36 },
+      { id: "m4", date: iso(1), waist: 37 }
+    ],
+    workoutLogs: [
+      { id: "w1", date: iso(3), title: "Chest", sets: [8, 8, 8].map((reps) => ({ exerciseId: "barbell-bench", exercise: "Barbell Bench Press", weight: "225", reps: String(reps), rir: "4" })) },
+      { id: "w2", date: iso(2), title: "Room", sets: [15, 12].map((reps) => ({ exerciseId: "push-up", exercise: "Push-Up", weight: "0", reps: String(reps) })) }
+    ]
+  });
+  const run2 = (code) => vm.runInContext(code, r2.context);
+  assert.equal(run2("physiqueMeasurementProgressStatus().done"), false, "a gain taped months ago isn't this check-in's progress");
+  const advice = run2("progressionSuggestion({ id: 'barbell-bench', targetReps: '6-8' })");
+  assert.ok(/reps to spare/.test(advice) && !/add reps until/.test(advice), "sets at the top of the range with reps in reserve are told to add load");
+  const pushUps = run2("JSON.stringify((({ repsBased, bestSessionVolume, recentSessions }) => ({ repsBased, bestSessionVolume, first: historySetSummary(recentSessions[0].sets[0]) }))(exerciseHistoryData('push-up')))");
+  assert.deepEqual(JSON.parse(pushUps), { repsBased: true, bestSessionVolume: 27, first: "15 reps" }, "bodyweight-only history counts reps instead of showing no weight and zero volume");
+  assert.equal(run2("planRepsText('12 > 10 > 8')"), "12 > 10 > 8", "a typed rep scheme with > is kept");
+  assert.equal(run2("planRepsText('<img src=x onerror=alert(1)>')"), "8-12", "markup in a rep scheme is still replaced");
+
+  run2("startWorkout('chest-density')");
+  const plannedRest = run2("state.activeWorkout.exercises[0].rest");
+  run2("adjustRest(15)");
+  assert.equal(run2("state.activeWorkout.exercises[0].rest"), Math.min(300, plannedRest + 15), "+15s with no rest running lengthens the next rest");
+  assert.equal(run2("timerDisplaySeconds()"), Math.min(300, plannedRest + 15), "the idle timer shows the rest that will actually start");
+  run2("state.activeWorkout.startedAt = new Date(Date.now() - 11 * 3600000).toISOString(); state.activeWorkout.exercises[0].sets[0].weight = '100'; state.activeWorkout.exercises[0].sets[0].reps = '10'; completeSet(0, 0)");
+  assert.equal(run2("state.timer.running && state.timer.exerciseIndex"), 0, "completing a set starts its rest");
+  run2("closeRestOverlay()");
+  assert.equal(run2("state.timer.exerciseIndex"), 0, "Return to Workout keeps the running rest tied to its exercise");
+  run2("moveActiveWorkoutExercise(0, 1)");
+  assert.equal(run2("state.activeWorkout.lastSetKey"), "1-0", "the last set's key follows its exercise when reordered");
+  run2("completeSet(1, 0)");
+  assert.equal(run2("state.timer.running"), false, "undoing that set after Return to Workout cancels its rest");
+  run2("completeSet(1, 0); finishWorkout()");
+  const started = Date.parse(run2("state.workoutLogs[0].startedAt"));
+  assert.ok(Date.now() - started < 10 * 60000, "a workout started hours before its first set is logged from the first set, not the Start tap");
   console.log("Nov 28 audit fix checks passed.");
 }

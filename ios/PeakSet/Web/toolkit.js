@@ -142,7 +142,7 @@ function toolkitMigrateState() {
 toolkitMigrateState();
 
 function clampSetCount(value) {
-  return Math.max(1, Math.min(10, Math.trunc(Number(value)) || 3));
+  return Math.max(1, Math.min(12, Math.trunc(Number(value)) || 3));
 }
 
 function clampDropSetCount(value) {
@@ -153,9 +153,9 @@ function clampDropSetCount(value) {
 // "1:00"); every render escapes it. Only non-text values fall back.
 function planRepsText(value) {
   const text = typeof value === "number" && Number.isFinite(value) ? String(value) : typeof value === "string" ? value.trim().slice(0, 40) : "";
-  // Rendering escapes it anyway, but no real rep scheme contains markup or
-  // quote characters, so text from a shared program with them is replaced.
-  return text && !/[<>`\\]/.test(text) ? text : "8-12";
+  // Every render escapes it, so "12 > 10 > 8" and "<6" are kept as typed.
+  // Text from a shared program that looks like markup is still replaced.
+  return text && !/[`\\]|<\s*[a-z\/!?]/i.test(text) ? text : "8-12";
 }
 
 function normalizePlanExercise(spec) {
@@ -388,6 +388,11 @@ function progressionSuggestion(exercise) {
   const which = tops.length ? "top sets" : "working sets";
   if (allAtTop) {
     return `All ${which} reached ${ceiling}+ reps. Try ${formatWeight(nextLoadableWeight(exercise.id, bestWeight), 2)} ${weightUnit()} next time if form and RIR stay on target.`;
+  }
+  // Every set at the top of the range but logged easier than the target:
+  // "add reps" would contradict what was just done.
+  if (working.every((set) => Number(set.reps) >= ceiling)) {
+    return `All ${which} reached ${ceiling}+ reps with reps to spare. Try ${formatWeight(nextLoadableWeight(exercise.id, bestWeight), 2)} ${weightUnit()} next time and push to 0-${rirLimit} RIR.`;
   }
   return `Keep ${formatWeight(bestWeight, Number.isInteger(Math.round(bestWeight * 400) / 100) ? 2 : 1)} ${weightUnit()} and add reps until every ${which.slice(0, -1)} reaches ${ceiling} with 0-${rirLimit} RIR.`;
 }
@@ -718,7 +723,7 @@ renderBuilder = function renderToolkitBuilder() {
       <section class="card pad">
         <div class="grid two"><div class="field"><label for="customTitle">Workout title</label><input id="customTitle" value="${escapeHtml(form.title)}" placeholder="Push A · Upper chest" oninput="updateBuilderFormField('title',this.value)" /></div><div class="field"><label for="customMuscle">Focus</label><select id="customMuscle" onchange="updateBuilderFormField('muscle',this.value)">${[...muscles,"abs","travel"].map((item) => `<option value="${item}" ${form.muscle === item ? "selected" : ""}>${item === "travel" ? "Road Gym" : item[0].toUpperCase() + item.slice(1)}</option>`).join("")}</select></div></div>
         <div class="grid two" style="margin-top:10px"><div class="field"><label for="customExerciseFocus">Exercise focus</label><select id="customExerciseFocus" onchange="toolkitUpdateBuilderExercises()">${[...muscles,"abs","travel"].map((item) => `<option value="${item}" ${form.exerciseFocus === item ? "selected" : ""}>${item === "travel" ? "Road Gym" : item[0].toUpperCase() + item.slice(1)}</option>`).join("")}</select></div><div class="field"><label for="customExercise">Exercise · ${escapeHtml(profile.name)}</label><select id="customExercise" onchange="updateBuilderFormField('exerciseId',this.value)">${toolkitBuilderExerciseRows(form.exerciseFocus).map((exercise) => `<option value="${exercise.id}" ${form.exerciseId === exercise.id ? "selected" : ""}>${escapeHtml(exercise.name)}</option>`).join("")}</select></div></div>
-        <div class="grid three" style="margin-top:10px"><div class="field"><label for="customSets">Sets</label><input id="customSets" type="number" inputmode="decimal" value="${form.sets}" min="1" max="10" oninput="updateBuilderFormField('sets',this.value)" /></div><div class="field"><label for="customReps">Reps</label><input id="customReps" value="${escapeHtml(form.reps)}" oninput="updateBuilderFormField('reps',this.value)" /></div><div class="field"><label for="customRest">Rest seconds</label><input id="customRest" type="number" inputmode="decimal" value="${form.rest}" min="15" max="300" step="15" oninput="updateBuilderFormField('rest',this.value)" /></div></div>
+        <div class="grid three" style="margin-top:10px"><div class="field"><label for="customSets">Sets</label><input id="customSets" type="number" inputmode="decimal" value="${form.sets}" min="1" max="12" oninput="updateBuilderFormField('sets',this.value)" /></div><div class="field"><label for="customReps">Reps</label><input id="customReps" value="${escapeHtml(form.reps)}" oninput="updateBuilderFormField('reps',this.value)" /></div><div class="field"><label for="customRest">Rest seconds</label><input id="customRest" type="number" inputmode="decimal" value="${form.rest}" min="15" max="300" step="15" oninput="updateBuilderFormField('rest',this.value)" /></div></div>
         <div class="grid three" style="margin-top:10px"><div class="field"><label for="customSetType">Set type</label><select id="customSetType" onchange="updateBuilderFormField('setType',this.value)">${setTypeOptions.map(([value,label]) => `<option value="${value}" ${form.setType === value ? "selected" : ""}>${label}</option>`).join("")}</select></div><div class="field"><label for="customGroup">Superset group</label><input id="customGroup" value="${escapeHtml(form.group)}" placeholder="A, B, C..." maxlength="2" oninput="updateBuilderFormField('group',this.value)" /></div><div class="field"><label for="customDropSets">Drop sets</label><input id="customDropSets" type="number" inputmode="decimal" value="${form.dropSets}" min="0" max="4" oninput="updateBuilderFormField('dropSets',this.value)" /></div></div>
         <div class="grid two" style="margin-top:10px"><div class="field"><label for="customSchedule">Schedule</label><select id="customSchedule" onchange="updateBuilderFormField('scheduleDay',this.value)"><option value="">Unscheduled</option>${["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"].map((day) => `<option value="${day}" ${form.scheduleDay === day ? "selected" : ""}>${day}</option>`).join("")}</select></div><div class="field"><label for="customNote">Workout note</label><input id="customNote" value="${escapeHtml(form.note)}" placeholder="Intent, sequence, coaching note..." oninput="updateBuilderFormField('note',this.value)" /></div></div>
         <div class="actions" style="margin-top:14px"><button class="secondary-btn" onclick="addToolkitBuilderExercise()">Add Exercise</button><button class="secondary-btn" onclick="saveBuilderTemplate()">${editingPlan ? "Save Changes" : "Save Template"}</button><button class="primary-btn" onclick="startCustomWorkout()">Start Workout</button></div>
@@ -994,6 +999,7 @@ completeSet = function completeToolkitSet(exIndex, setIndex) {
   if (set.done) {
     state.activeWorkout.lastExerciseIndex = exIndex;
     state.activeWorkout.lastSetAt = Date.now();
+    if (!Number.isFinite(Number(state.activeWorkout.firstSetAt))) state.activeWorkout.firstSetAt = Date.now();
     state.activeWorkout.lastSetKey = `${exIndex}-${setIndex}`;
     state.activeWorkout.restBeforeLastSet = state.timer.running ? { endsAt: state.timer.endsAt, total: state.timer.total, fullscreen: state.timer.fullscreen, exerciseId: state.activeWorkout.exercises[state.timer.exerciseIndex]?.id ?? null } : null;
   } else {
@@ -1094,7 +1100,14 @@ finishWorkout = function finishToolkitWorkout() {
   // day it was trained, with its real length (Apple Health, weekly volume).
   const lastSetAt = Number(workout.lastSetAt);
   const endedAt = new Date(Number.isFinite(lastSetAt) && Date.now() - lastSetAt > 3 * 3600000 && lastSetAt >= (Date.parse(workout.startedAt) || 0) ? lastSetAt + 60000 : Date.now()).toISOString();
-  const log = { id: workout.id, title: workout.title, phase: workout.phase, date: endedAt, startedAt: workout.startedAt, sets, volume: sets.reduce((sum, set) => sum + (Number(set.weight) || 0) * (Number(set.reps) || 0), 0) };
+  // Start tapped hours before training (to read the plan) isn't training
+  // time: the workout begins shortly before its first logged set.
+  const tappedAt = Date.parse(workout.startedAt);
+  const firstSetAt = Number(workout.firstSetAt);
+  const startedAt = Number.isFinite(tappedAt) && Number.isFinite(firstSetAt) && firstSetAt - tappedAt > 20 * 60000 && firstSetAt < Date.parse(endedAt)
+    ? new Date(firstSetAt - 5 * 60000).toISOString()
+    : workout.startedAt;
+  const log = { id: workout.id, title: workout.title, phase: workout.phase, date: endedAt, startedAt, sets, volume: sets.reduce((sum, set) => sum + (Number(set.weight) || 0) * (Number(set.reps) || 0), 0) };
   state.workoutLogs.unshift(log);
   // The workout picked on Today is done: Today goes back to the
   // recommendation (picking it again starts a second session).
@@ -1106,7 +1119,7 @@ finishWorkout = function finishToolkitWorkout() {
     state.todayPlanId = null;
     state.todayWorkoutPick = "recommended";
   }
-  if (state.healthKitEnabled && window.webkit?.messageHandlers?.peaksetHealthKit) window.webkit.messageHandlers.peaksetHealthKit.postMessage({ action: "saveWorkout", id: workout.id, title: workout.title, startedAt: workout.startedAt, endedAt });
+  if (state.healthKitEnabled && window.webkit?.messageHandlers?.peaksetHealthKit) window.webkit.messageHandlers.peaksetHealthKit.postMessage({ action: "saveWorkout", id: workout.id, title: workout.title, startedAt, endedAt });
   state.activeWorkout = null;
   state.view = "today";
   stopTimer();
@@ -1462,7 +1475,22 @@ render = function renderKeepingProgressDrafts() {
       .filter((field) => PROGRESS_DRAFT_FIELD.test(field.id) && !progressFormBeingSaved?.test(field.id) && field.value !== field.defaultValue)
       .map((field) => [field.id, field.value])
     : [];
+  // A setup note being typed in the Library must survive a background redraw
+  // (a rest ending, a Health sync) for the same exercise.
+  const noteField = state.view === "library" ? document.getElementById("exerciseNote") : null;
+  const noteDraft = noteField && typeof noteField.defaultValue === "string" && noteField.value !== noteField.defaultValue
+    ? { value: noteField.value, was: noteField.defaultValue, pain: document.getElementById("exercisePain")?.value }
+    : null;
   baseRenderForProgressDrafts();
+  if (noteDraft && state.view === "library") {
+    const field = document.getElementById("exerciseNote");
+    // Same exercise and nothing saved meanwhile: the saved text is unchanged.
+    if (field && field.defaultValue === noteDraft.was) {
+      field.value = noteDraft.value;
+      const pain = document.getElementById("exercisePain");
+      if (pain && noteDraft.pain) pain.value = noteDraft.pain;
+    }
+  }
   if (state.view !== "progress") return;
   typed.forEach(([id, value]) => {
     const field = document.getElementById(id);

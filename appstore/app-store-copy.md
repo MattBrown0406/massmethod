@@ -3,14 +3,19 @@
 Pricing plan (Matt, 2026-11-28): free for 7 days, then $4.99 per month.
 The subscription and paywall are not in the app yet (RevenueCat still to set
 up). Build 1.0 (6) is free and for TestFlight only. Before App Review: add the
-subscription, a Privacy Policy URL and a Support URL, and paste the
-"Subscription" paragraph of the reviewer notes below.
+subscription and paste the "Subscription" paragraph of the reviewer notes below.
 
-## Subtitle (30 characters max) — suggestion, not yet in App Store Connect
+Links (GitHub Pages from this repo's docs/ folder):
+- Marketing: https://mattbrown0406.github.io/peakset/
+- Support: https://mattbrown0406.github.io/peakset/support.html
+- Privacy Policy: https://mattbrown0406.github.io/peakset/privacy.html
+- Terms: https://mattbrown0406.github.io/peakset/terms.html
+
+## Subtitle (30 characters max)
 
 Bodybuilding logbook and prep
 
-## Keywords (100 characters max) — suggestion, not yet in App Store Connect
+## Keywords (100 characters max)
 
 bodybuilding,workout log,gym tracker,hypertrophy,contest prep,posing,rest timer,macros,physique,RIR
 
@@ -73,6 +78,7 @@ SUBSCRIPTION
 Mass Method is free for 7 days. After the free trial it costs $4.99 per month (prices may vary by country). The subscription renews automatically each month unless it is cancelled at least 24 hours before the end of the current period. Payment is charged to your Apple Account. You can manage or cancel the subscription at any time in Settings > your name > Subscriptions.
 
 Terms of Use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+Privacy Policy: https://mattbrown0406.github.io/peakset/privacy.html
 
 Mass Method is a training log. It does not give medical advice. Talk to a doctor before starting a diet or training program, and follow your coach's plan for peak week.
 

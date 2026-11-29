@@ -124,6 +124,14 @@ final class WatchWorkoutModel: NSObject, ObservableObject, WCSessionDelegate {
             localRestStartedOnWatch = saved.startedOnWatch
             restSkippedAt = saved.skippedAt
         }
+        #if DEBUG
+        // Simulator screenshots: `SIMCTL_CHILD_MASSMETHOD_WATCH_SNAPSHOT='<json>' xcrun simctl launch ...`
+        // shows that workout with no phone and no permission prompt.
+        if let demo = ProcessInfo.processInfo.environment["MASSMETHOD_WATCH_SNAPSHOT"], !demo.isEmpty {
+            apply(demo)
+            return
+        }
+        #endif
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         guard WCSession.isSupported() else { return }
         WCSession.default.delegate = self

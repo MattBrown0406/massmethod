@@ -1,0 +1,69 @@
+[
+ {
+  "name": "01-today",
+  "js": "setView('today')",
+  "title": "Your bodybuilding logbook",
+  "sub": "Training, nutrition and prep in one place"
+ },
+ {
+  "name": "02-session",
+  "js": "startWorkout('chest-density'); (function(){ var ex = state.activeWorkout.exercises[0]; ['85','85','85','80'].forEach(function(w, i){ if (!ex.sets[i]) return; updateSet(0, i, 'weight', w); updateSet(0, i, 'reps', String(10 - i)); updateSet(0, i, 'rir', String(2 - Math.min(2, i))); }); completeSet(0, 0); completeSet(0, 1); closeRestOverlay(); })();",
+  "scrollTo": "#exercise-card-0",
+  "title": "Log every set",
+  "sub": "Last time's numbers beside each one"
+ },
+ {
+  "name": "03-volume",
+  "js": "setView('plans')",
+  "title": "Weekly sets for every muscle",
+  "sub": "Targets that build through your training block",
+  "scrollTo": ".weekly-volume"
+ },
+ {
+  "name": "04-trip",
+  "js": "state.trip = { active: true, startedOn: dateKey(new Date()), until: dateKey(addDays(new Date(), 5)), profileId: 'hotel-dumbbells', previousProfileId: 'all-equipment', pauseBlock: true, blockId: 'block-1', blockStartDate: state.trainingBlock.startDate }; state.activeEquipmentProfileId = 'hotel-dumbbells'; saveState(); setView('today'); document.querySelector('.gym-finder') && (document.querySelector('.gym-finder').open = true);",
+  "scrollTo": ".trip-card",
+  "title": "Train anywhere",
+  "sub": "Hotel workouts and the nearest gym in one tap"
+ },
+ {
+  "name": "05-nutrition",
+  "js": "setView('progress')",
+  "scrollText": "Targets and adherence",
+  "title": "Hit your macros",
+  "sub": "Targets for your phase, with 7-day averages"
+ },
+ {
+  "name": "06-peak",
+  "js": "state.profile.goalDate = dateKey(addDays(new Date(), 5)); saveState(); setView('prep');",
+  "scrollTo": "#peak-week",
+  "offset": 2,
+  "title": "Peak week, day by day",
+  "sub": "A checklist from 7 days out to show day"
+ },
+ {
+  "name": "07-posing",
+  "js": "setPosingOption('division', 'classic-physique'); setView('prep');",
+  "scrollTo": "#posing-practice",
+  "title": "Practice your posing",
+  "sub": "Guided holds for your division's mandatory poses"
+ },
+ {
+  "name": "08-history",
+  "js": "exerciseHistorySelection = 'barbell-squat'; setView('history');",
+  "title": "Every lift's history",
+  "sub": "Personal records, estimated max and volume trend"
+ },
+ {
+  "name": "09-coach",
+  "js": "setView('logbook')",
+  "title": "Send your coach the week",
+  "sub": "Workouts, weigh-ins and check-ins in one report"
+ },
+ {
+  "name": "10-library",
+  "js": "setView('library')",
+  "title": "Every movement, explained",
+  "sub": "Search by muscle, equipment or cue, with how-to notes"
+ }
+]

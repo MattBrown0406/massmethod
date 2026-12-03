@@ -25,7 +25,7 @@ The bodybuilding logbook built for the stage: set-by-set logging, weekly sets pe
 
 ## Description
 
-Mass Method is a training and physique logbook for bodybuilders, from the first off-season block to show day. It runs on your iPhone and Apple Watch, needs no account, and keeps your data on your device and in your own iCloud Drive.
+Mass Method is a training and physique logbook for bodybuilders, from the first off-season block to show day. It runs on iPhone, iPad and Apple Watch, needs no account, and keeps your data on your device and in your own iCloud Drive.
 
 TRAIN
 • 40+ ready-made body-part, weak-point, contest-prep and travel workouts, or build your own with supersets, drop sets, top and back-off sets, tempo and paused reps
@@ -71,7 +71,7 @@ COACHES
 
 YOUR DATA
 • No account and no sign-up
-• Automatic backups to your own iCloud Drive, with restore on a new iPhone
+• Automatic backups to your own iCloud Drive, with restore on a new iPhone or iPad
 • Pounds or kilograms, inches or centimeters
 
 SUBSCRIPTION
@@ -102,7 +102,7 @@ Fixed
 • A reading deleted in Apple Health now leaves Mass Method on the next sync
 • Workouts sent to Apple Health start at your first set, not when you tapped Start
 • -15s and +15s now change the next rest when no rest is running
-• Backups appear on a new iPhone the first time you look for them
+• Backups appear on a new iPhone or iPad the first time you look for them
 • Posing practice pauses when the phone locks
 • Bodyweight-only exercises show reps in History
 
@@ -126,6 +126,8 @@ Camera: used only for progress photos (Progress tab). Photos stay on the device 
 Notifications: one local notification when a rest timer ends while the app is in the background. No remote notifications.
 
 Apple Watch: the watch app mirrors the workout that is active on the iPhone. It needs a workout started on the iPhone first.
+
+iPad: the same app with a wider layout (sidebar navigation) on iPad and on iPhone Duo unfolded. Apple Watch pairing is iPhone-only, so the watch features do not appear on iPad.
 
 Coach mode (More tab): athletes and coaches exchange check-in and program files through the share sheet. There are no accounts and no messaging service.
 

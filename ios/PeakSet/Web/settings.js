@@ -242,7 +242,7 @@ function archiveOldHistory() {
   const counts = Object.fromEntries(keys.map((key) => [key, (state[key] || []).filter(isOld).length]));
   const total = Object.values(counts).reduce((sum, value) => sum + value, 0);
   if (!total) return toast("Nothing older than a year to archive.");
-  if (!window.confirm(`Remove ${counts.workoutLogs} workouts and ${total - counts.workoutLogs} other entries older than a year from this iPhone? They stay in the backup you just exported.`)) return;
+  if (!window.confirm(`Remove ${counts.workoutLogs} workouts and ${total - counts.workoutLogs} other entries older than a year from this device? They stay in the backup you just exported.`)) return;
   keys.forEach((key) => { state[key] = (state[key] || []).filter((entry) => !isOld(entry)); });
   saveState();
   toast(`Archived ${total} entries older than a year.`);
@@ -382,7 +382,7 @@ function handleNativeBackup(payload) {
   if (!payload || typeof payload !== "object") return;
   if (payload.status === "saved") {
     const location = typeof payload.location === "string" ? payload.location : "";
-    state.backupStatus = { message: `Backed up to ${location || "this iPhone"}.`, at: new Date().toISOString(), location };
+    state.backupStatus = { message: `Backed up to ${location || "this device"}.`, at: new Date().toISOString(), location };
     saveState();
     if (state.view === "more") render();
   } else if (payload.status === "list") {
@@ -452,7 +452,7 @@ function renderRestoreCard() {
   let status = "";
   if (!native) status = '<p class="muted">Open a backup file you exported earlier.</p>';
   else if (list) status = `<p class="muted">Choose a backup to restore.</p><div class="exercise-list" style="margin-top:12px">${list}</div>`;
-  else if (nativeBackupsListState === "done") status = '<p class="muted">No backups found in iCloud Drive or on this iPhone. Check that iCloud Drive is on for Mass Method in Settings, then try again, or open a backup file you exported.</p>';
+  else if (nativeBackupsListState === "done") status = '<p class="muted">No backups found in iCloud Drive or on this device. Check that iCloud Drive is on for Mass Method in Settings, then try again, or open a backup file you exported.</p>';
   else status = '<p class="muted">Looking for backups…</p>';
   return `
     <section class="card pad">
@@ -478,14 +478,14 @@ function renderBackupCard() {
       <p class="eyebrow">Backup and restore</p>
       <h2>Keep your logbook safe</h2>
       ${native ? `
-        <p class="muted">Mass Method backs up automatically after each saved workout and once a day. Backups go to iCloud Drive when it is on, otherwise to this iPhone (visible in the Files app). Apple Health readings are not included: body readings and nutrition re-import from Apple Health after a restore, but imported step history does not.</p>
+        <p class="muted">Mass Method backs up automatically after each saved workout and once a day. Backups go to iCloud Drive when it is on, otherwise to this device (visible in the Files app). Apple Health readings are not included: body readings and nutrition re-import from Apple Health after a restore, but imported step history does not.</p>
         <div class="signal-card"><span class="badge green">Automatic</span><strong>${escapeHtml(state.backupStatus?.message || "")}</strong>${state.backupStatus?.at ? `<p class="muted" style="margin:4px 0 0">${new Date(state.backupStatus.at).toLocaleString()}</p>` : ""}</div>
         <div class="actions" style="margin-top:12px">
-          <button class="primary-btn" onclick="requestAutomaticSnapshot('manual', true) || toast(state.profile ? 'Backups need the iPhone app.' : 'Finish setting up your profile first; there is nothing to back up yet.')">Back Up Now</button>
+          <button class="primary-btn" onclick="requestAutomaticSnapshot('manual', true) || toast(state.profile ? 'Backups need the Mass Method app.' : 'Finish setting up your profile first; there is nothing to back up yet.')">Back Up Now</button>
           <button class="secondary-btn" onclick="refreshNativeBackups()">Show Backups</button>
         </div>
-        ${list ? `<div class="exercise-list" style="margin-top:12px">${list}</div>` : nativeBackupsListState === "loading" ? '<p class="muted" style="margin-top:12px">Looking for backups…</p>' : nativeBackupsListState === "done" ? '<p class="muted" style="margin-top:12px">No backups found yet in iCloud Drive or on this iPhone.</p>' : ""}
-      ` : `<p class="muted">Export a backup file and keep it somewhere safe. Automatic iCloud backups run in the iPhone app.</p>`}
+        ${list ? `<div class="exercise-list" style="margin-top:12px">${list}</div>` : nativeBackupsListState === "loading" ? '<p class="muted" style="margin-top:12px">Looking for backups…</p>' : nativeBackupsListState === "done" ? '<p class="muted" style="margin-top:12px">No backups found yet in iCloud Drive or on this device.</p>' : ""}
+      ` : `<p class="muted">Export a backup file and keep it somewhere safe. Automatic iCloud backups run in the Mass Method app.</p>`}
       <div class="actions" style="margin-top:12px">
         <button class="secondary-btn" onclick="exportBackupFile()">Export Backup</button>
         <label class="secondary-btn file-btn">Import File<input type="file" accept=".json,.massmethod,application/json" onchange="importFileFromInput(this)" hidden /></label>
@@ -518,11 +518,11 @@ registerMoreSection(90, () => `
     <details>
       <summary class="ghost-btn">Read the privacy policy</summary>
       <div class="policy-text">
-        <p><strong>Mass Method does not collect your data.</strong> There are no accounts, no analytics, no ads, and no servers. Everything you log stays on your iPhone and Apple Watch.</p>
-        <p><strong>Backups.</strong> If iCloud Drive is on, automatic backups are saved to your own iCloud Drive; otherwise they stay on this iPhone. Only you can read them. Apple Health readings are never included in automatic backups.</p>
+        <p><strong>Mass Method does not collect your data.</strong> There are no accounts, no analytics, no ads, and no servers. Everything you log stays on your iPhone, iPad and Apple Watch.</p>
+        <p><strong>Backups.</strong> If iCloud Drive is on, automatic backups are saved to your own iCloud Drive; otherwise they stay on this device. Only you can read them. Apple Health readings are never included in automatic backups.</p>
         <p><strong>Apple Health.</strong> With your permission, Mass Method reads body weight, body fat, lean body mass, waist, steps and daily nutrition totals (calories, protein, carbohydrates and fat), and writes body weight and strength workouts. Health data is used only to show your progress in the app. It is never sold, used for advertising, or sent anywhere unless you share it.</p>
         <p><strong>Sharing.</strong> Data leaves your device only when you choose to share it: exporting a backup file, exporting a PDF, or sending a check-in to your coach (which can include readings and nutrition imported from Apple Health). You choose where those files go.</p>
-        <p><strong>Camera and photos.</strong> Progress photos you take or choose are stored on this iPhone and in your own iCloud Drive backup folder. They are never uploaded anywhere else.</p>
+        <p><strong>Camera and photos.</strong> Progress photos you take or choose are stored on this device and in your own iCloud Drive backup folder. They are never uploaded anywhere else.</p>
         <p><strong>Deleting data.</strong> Delete individual entries in Progress, History and Logbook, or delete the app to remove everything on this device. Backups in iCloud Drive can be deleted from the Files app.</p>
       </div>
     </details>

@@ -19,6 +19,9 @@ struct PeakSetWebView: UIViewRepresentable {
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.setURLSchemeHandler(context.coordinator.photoSchemeHandler, forURLScheme: PeakSetPhotoSchemeHandler.scheme)
+        // iPad web views default to desktop mode (Mac user agent, desktop form
+        // controls). Keep the iPhone behavior so date fields and pickers match.
+        configuration.defaultWebpagePreferences.preferredContentMode = .mobile
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = context.coordinator

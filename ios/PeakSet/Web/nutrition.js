@@ -523,7 +523,7 @@ function applyHealthNutritionDays(days, since) {
 function setHealthNutritionEnabled(enabled) {
   nutritionReady();
   if (enabled && !healthBridge()) {
-    toast("Apple Health import works in the iPhone app.");
+    toast("Apple Health import works in the Mass Method app.");
     render();
     return;
   }
@@ -541,7 +541,7 @@ function setHealthNutritionEnabled(enabled) {
 
 function syncNutritionNow() {
   nutritionReady();
-  if (!healthBridge()) return toast("Apple Health import works in the iPhone app.");
+  if (!healthBridge()) return toast("Apple Health import works in the Mass Method app.");
   state.nutrition.health.pendingAuthorization = true;
   saveState();
   requestHealthKit("authorize");

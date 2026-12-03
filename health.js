@@ -261,7 +261,7 @@ function applyHealthBodySamples(samples, since = null) {
 
 function setHealthBodyEnabled(enabled) {
   if (enabled && !healthBridge()) {
-    toast("Apple Health import works in the iPhone app.");
+    toast("Apple Health import works in the Mass Method app.");
     render();
     return;
   }
@@ -280,7 +280,7 @@ function setHealthBodyEnabled(enabled) {
 // Re-requesting authorization is a no-op once decided, and finishes a prompt
 // the athlete dismissed; the import runs when it returns.
 function syncHealthNow() {
-  if (!healthBridge()) return toast("Apple Health import works in the iPhone app.");
+  if (!healthBridge()) return toast("Apple Health import works in the Mass Method app.");
   state.healthBody.pendingAuthorization = true;
   saveState();
   requestHealthKit("authorize");

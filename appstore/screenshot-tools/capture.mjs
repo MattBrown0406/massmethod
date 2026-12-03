@@ -1,5 +1,5 @@
 // Renders the app with the sample athlete (seed.js) for each entry in shots.json.
-// Usage: node capture.mjs <iphone|ipad> [shot-name]
+// Usage: node capture.mjs <iphone|duo|ipad> [shot-name]
 // Needs playwright-core (any local install; set PLAYWRIGHT_FROM to its node_modules folder) and Google Chrome.
 import http from "node:http";
 import fs from "node:fs";
@@ -13,6 +13,7 @@ const device = process.argv[2] || "iphone";
 const only = process.argv[3];
 const DEVICES = {
   iphone: { viewport: { width: 440, height: 956 }, deviceScaleFactor: 3, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148" },
+  duo: { viewport: { width: 951, height: 669 }, deviceScaleFactor: 3, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148" },
   ipad: { viewport: { width: 1024, height: 1366 }, deviceScaleFactor: 2, userAgent: "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148" }
 };
 const OUT = `${here}/out/raw-${device}`;
